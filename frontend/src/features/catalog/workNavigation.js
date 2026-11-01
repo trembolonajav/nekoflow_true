@@ -18,6 +18,10 @@ export function slugifyTitle(title) {
 }
 
 export function getWorkKind(work) {
+  const family = String(work?.mediaFamily || work?.media_family || "").toUpperCase();
+  if (family === "ANIMATION") return "anime";
+  if (family === "READING") return "reading";
+
   const kind = String(work?.kind || work?.type || "").toLowerCase();
   if (
     ANIMATION_KINDS.has(kind) ||
@@ -28,8 +32,11 @@ export function getWorkKind(work) {
   if (
     kind.includes("mang") ||
     kind.includes("manhwa") ||
+    kind.includes("manhua") ||
+    kind.includes("oel") ||
     kind.includes("webtoon") ||
-    kind.includes("webcomic")
+    kind.includes("webcomic") ||
+    kind.includes("comic")
   )
     return "reading";
   return null;
@@ -50,11 +57,20 @@ export function getWorkUrl(work) {
 
 /** Só devolve mídia quando existe uma experiência cadastrada para a obra/unidade. */
 export function getUnitUrl(work, unit) {
-  const n = Number(unit);
+  const kind = getWorkKind(work);
+  const unitId = unit && typeof unit === "object" ? unit.id || unit.publicId : null;
+  if (unitId && kind === "anime") return `/player?episode=${encodeURIComponent(unitId)}`;
+  if (unitId && kind === "reading") {
+    const editionId = unit.editionId || unit.edition_id || work?.editionId || work?.edition_id;
+    if (editionId)
+      return `/leitor?chapter=${encodeURIComponent(unitId)}&edition=${encodeURIComponent(editionId)}`;
+  }
+
+  const n = Number(unit && typeof unit === "object" ? unit.number ?? unit.n : unit);
   if (!Number.isInteger(n) || n < 0) return null;
-  if (Number(work?.id) === 151807 && getWorkKind(work) === "anime")
+  if (Number(work?.id) === 151807 && kind === "anime")
     return `/player?obra=151807&ep=${n}`;
-  if (Number(work?.id) === 105398 && getWorkKind(work) === "reading")
+  if (Number(work?.id) === 105398 && kind === "reading")
     return `/leitor?obra=105398&cap=${n}`;
   return null;
 }

@@ -25,7 +25,7 @@ export function pagesAround(page, total) {
 }
 
 class HomeLogic extends DCLogic {
-  state = { data: null, active: 0, t: 0, paused: false };
+  state = { data: null, error: null, active: 0, t: 0, paused: false };
   rowRef = React.createRef();
   recentRef = React.createRef();
   DUR = 9000;
@@ -78,9 +78,10 @@ class HomeLogic extends DCLogic {
     return Math.max(1, Math.floor((width + 16) / 276)) * 3;
   }
   loadHome() {
+    this.setState({ data: null, error: null });
     api.get(`/api/v1/home?lang=${encodeURIComponent(getLocale())}&size=${this.recentSize}`)
-      .then((data) => this.setState({ data, recentPage: data.recent }))
-      .catch(() => this.setState({ data: { hero: [], season: [], recent: { items: [] } } }));
+      .then((data) => this.setState({ data, recentPage: data.recent, error: null }))
+      .catch(() => this.setState({ error: "Não foi possível carregar o catálogo agora." }));
   }
   loadRecent(page) {
     api.get(`/api/v1/home/recent?page=${page}&size=${this.recentSize}&lang=${encodeURIComponent(getLocale())}`)
@@ -113,7 +114,9 @@ class HomeLogic extends DCLogic {
       loggedIn,
       guest: !loggedIn,
       ready,
-      loading: !ready,
+      loading: !ready && !this.state.error,
+      error: this.state.error,
+      retry: () => this.loadHome(),
       navH: this.state.scrolled ? "64px" : "76px",
       navBg: this.state.scrolled ? "rgba(23,20,17,.92)" : "linear-gradient(180deg,rgba(15,13,11,.7),rgba(15,13,11,0))",
       navBorder: this.state.scrolled ? "rgba(219,175,87,.12)" : "transparent",
@@ -515,6 +518,13 @@ function render(v) {
           className="nk-main"
           style={{ padding: "24px 48px 72px", display: "flex", flexDirection: "column", gap: "64px" }}
         >
+          {v.error ? (
+            <section role="alert" style={{ padding: "28px", border: "1px solid rgba(219,175,87,.3)", borderRadius: "12px", background: "#1A1714" }}>
+              <h2 style={{ margin: "0 0 8px", fontFamily: "'Cormorant Garamond',serif", fontSize: "30px" }}>Catálogo temporariamente indisponível</h2>
+              <p style={{ margin: "0 0 18px", color: "#B7B1A4" }}>{txt(v.error)}</p>
+              <button onClick={v.retry} style={{ border: "0", borderRadius: "999px", padding: "11px 18px", background: "#DBAF57", color: "#1A1714", cursor: "pointer", fontWeight: "600" }}>Tentar novamente</button>
+            </section>
+          ) : null}
           {v.loading ? (
             <>
               <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>

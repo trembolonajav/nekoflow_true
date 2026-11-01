@@ -14,7 +14,7 @@ import { progressApi } from "../features/progress/progressApi";
 const hrefOf = (x) => getWorkUrl(x);
 
 class LeiturasLogic extends DCLogic {
-  state = { items: null, featured: null, tab: "todas", day: null, today: "sab", theme: "regressao" };
+  state = { items: null, featured: null, error: null, tab: "todas", day: null, today: "sab", theme: "regressao" };
   componentDidMount() {
     const p = new URLSearchParams(location.search).get("tipo");
     if (["mangas", "manhwas", "webtoons"].includes(p)) this.setState({ tab: p });
@@ -30,10 +30,11 @@ class LeiturasLogic extends DCLogic {
     if (this.offLocale) this.offLocale();
   }
   load() {
+    this.setState({ items: null, error: null });
     api
       .get(`/api/v1/home/reading?lang=${encodeURIComponent(getLocale())}`)
-      .then((d) => this.setState((s) => ({ items: d.items, featured: d.featured, today: d.today, day: s.day || d.today })))
-      .catch(() => this.setState({ items: [] }));
+      .then((d) => this.setState((s) => ({ items: d.items, featured: d.featured, today: d.today, day: s.day || d.today, error: null })))
+      .catch(() => this.setState({ error: "Não foi possível carregar o catálogo de leituras agora." }));
   }
   setTab(tab) {
     this.setState({ tab });
@@ -102,10 +103,11 @@ class LeiturasLogic extends DCLogic {
       typeLabel: typeLabel(f),
       synopsis: f.synopsis || syn[f.title] || "",
       score: f.score || "—",
-      chList: (f.chapters && f.chapters.length
-        ? f.chapters
-        : [0, 1, 2].map((i) => ({ n: (f.ch || 3) - i, when: i === 0 ? f.when : "" }))
-      ).map((c, i) => ({ n: c.n, when: c.when, dot: i === 0 ? "#DBAF57" : "rgba(240,238,233,.25)" })),
+      chList: (f.chapters || []).map((c, i) => ({
+        n: c.n,
+        when: c.when,
+        dot: i === 0 ? "#DBAF57" : "rgba(240,238,233,.25)",
+      })),
     };
     const rest = pool.filter((x) => x.id !== f.id);
     // Continuar lendo: mesma fonte de progresso da Biblioteca e do Leitor.
@@ -190,6 +192,8 @@ class LeiturasLogic extends DCLogic {
     return {
       loggedIn,
       ready: !!items,
+      error: this.state.error,
+      retry: () => this.load(),
       tabInfo: ti,
       tabs: [
         ["todas", "Todas"],
@@ -360,6 +364,13 @@ function render(v) {
           className="nk-main"
           style={{ padding: "32px 48px 80px", display: "flex", flexDirection: "column", gap: "64px" }}
         >
+          {v.error ? (
+            <section role="alert" style={{ padding: "28px", border: "1px solid rgba(219,175,87,.3)", borderRadius: "12px", background: "#1A1714" }}>
+              <h2 style={{ margin: "0 0 8px", fontFamily: "'Cormorant Garamond',serif", fontSize: "30px" }}>Leituras temporariamente indisponíveis</h2>
+              <p style={{ margin: "0 0 18px", color: "#B7B1A4" }}>{txt(v.error)}</p>
+              <button onClick={v.retry} style={{ border: "0", borderRadius: "999px", padding: "11px 18px", background: "#DBAF57", color: "#1A1714", cursor: "pointer", fontWeight: "600" }}>Tentar novamente</button>
+            </section>
+          ) : null}
           {v.ready ? (
             <>
               <div style={{ display: "flex", flexDirection: "column", gap: "64px" }}>
@@ -506,7 +517,7 @@ function render(v) {
                             fontWeight: "600",
                           }}
                         >
-                          Ler capítulo 1
+                          Ver capítulos
                         </a>
                         <a
                           className="nk-hover-1rcmvu"

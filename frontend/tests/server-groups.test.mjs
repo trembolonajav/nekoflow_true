@@ -43,6 +43,14 @@ test("áudio duplo e idioma ausente não são inventados", () => {
   assert.equal(providerOf({ label: "Player ext 2 · Legendada", embedUrl: "https://abc.example.test/e/1" }), "abc.example.test");
 });
 
+test("múltiplas faixas são preservadas na identidade e no rótulo da versão", () => {
+  const version = versionOf({ audioLanguages: ["ja", "en"], subtitleLanguages: ["pt-BR", "en"] });
+  assert.equal(version.key, "multi:en,ja:en,pt-BR");
+  assert.equal(version.label, "Áudio JA/EN · Legendas PT-BR/EN");
+  assert.deepEqual(version.audioLanguages, ["ja", "en"]);
+  assert.deepEqual(version.subtitleLanguages, ["pt-BR", "en"]);
+});
+
 test("o servidor que funcionou fica lembrado por obra e versão", () => {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };

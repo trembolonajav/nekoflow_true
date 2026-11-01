@@ -4,11 +4,31 @@
 const SHORT = { "pt-BR": "PT-BR", pt: "PT-BR", en: "EN", es: "ES", ja: "JA" };
 const short = (c) => SHORT[c] || String(c || "").toUpperCase();
 const isDub = (a) => a && a !== "ja" && a !== "multi";
+const languages = (values) => [...new Set((values || []).filter(Boolean))];
+const languageKey = (values) => languages(values).slice().sort().join(",");
+const languageLabel = (values) => languages(values).map(short).join("/");
 
 /** Chave e rótulo da versão de uma fonte: "Legendado PT-BR", "Dublado EN", "Dual áudio". */
 export function versionOf(source) {
-  const audio = (source.audioLanguages || [])[0] || null;
-  const sub = (source.subtitleLanguages || [])[0] || null;
+  const audios = languages(source.audioLanguages);
+  const subtitles = languages(source.subtitleLanguages);
+  const audio = audios[0] || null;
+  const sub = subtitles[0] || null;
+  if (audios.length > 1 || subtitles.length > 1) {
+    const audioText = languageLabel(audios);
+    const subtitleText = languageLabel(subtitles);
+    const parts = [];
+    if (audioText) parts.push(`Áudio ${audioText}`);
+    if (subtitleText) parts.push(`Legendas ${subtitleText}`);
+    return {
+      key: `multi:${languageKey(audios)}:${languageKey(subtitles)}`,
+      label: parts.join(" · ") || "Faixas não informadas",
+      audio,
+      subtitle: sub,
+      audioLanguages: audios,
+      subtitleLanguages: subtitles,
+    };
+  }
   if (isDub(audio)) return { key: `dub:${audio}`, label: `Dublado ${short(audio)}`, audio, subtitle: null };
   if (audio === "multi") return { key: `dual:${sub || ""}`, label: sub ? `Dual áudio · ${short(sub)}` : "Dual áudio", audio, subtitle: sub };
   return { key: `leg:${sub || ""}`, label: sub ? `Legendado ${short(sub)}` : "Legendado", audio, subtitle: sub };

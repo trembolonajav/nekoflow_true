@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canonicalWorks,
+  getWorkKind,
   getUnitUrl,
   getWorkUrl,
   normalizeSearch,
@@ -33,10 +34,25 @@ test("normaliza acentos e não inventa destino sem identidade", () => {
   );
 });
 
+test("mediaFamily é o contrato principal e manhua/OEL continuam como leitura", () => {
+  assert.equal(getWorkKind({ mediaFamily: "ANIMATION", kind: "desconhecido" }), "anime");
+  assert.equal(getWorkKind({ mediaFamily: "READING", kind: "desconhecido" }), "reading");
+  assert.equal(getWorkKind({ kind: "manhua" }), "reading");
+  assert.equal(getWorkKind({ kind: "OEL" }), "reading");
+});
+
 test("unidades só abrem experiências realmente cadastradas", () => {
   assert.equal(
     getUnitUrl({ id: 151807, kind: "anime" }, 2),
     "/player?obra=151807&ep=2",
   );
   assert.equal(getUnitUrl({ id: 9, kind: "anime" }, 2), null);
+  assert.equal(
+    getUnitUrl({ mediaFamily: "ANIMATION" }, { id: "episode-id" }),
+    "/player?episode=episode-id",
+  );
+  assert.equal(
+    getUnitUrl({ mediaFamily: "READING" }, { id: "chapter-id", editionId: "edition-id" }),
+    "/leitor?chapter=chapter-id&edition=edition-id",
+  );
 });
