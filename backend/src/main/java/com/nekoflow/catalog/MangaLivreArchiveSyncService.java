@@ -37,6 +37,7 @@ public class MangaLivreArchiveSyncService {
     private final MangaLivreApiClient api;
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
+    private final PublicationPolicyService publicationPolicy;
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "mangalivre-archive-sync");
@@ -46,10 +47,12 @@ public class MangaLivreArchiveSyncService {
     private volatile SyncState state = SyncState.idle();
 
     public MangaLivreArchiveSyncService(MangaLivreApiClient api, JdbcClient jdbc,
-                                        TransactionTemplate transactions) {
+                                        TransactionTemplate transactions,
+                                        PublicationPolicyService publicationPolicy) {
         this.api = api;
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.publicationPolicy = publicationPolicy;
     }
 
     public synchronized Map<String, Object> start(long actorId) {
@@ -203,7 +206,7 @@ public class MangaLivreArchiveSyncService {
                                      airing_status,slug,media_family,work_format,reading_category,
                                      presentation_format,synopsis_short,synopsis_full,synopsis_source,
                                      synopsis_language,story_status,visibility,content_rating)
-                    VALUES (?,?,?,'',?,?,0,0,?,?, 'READING','COMIC',?,?,?,?,?,? ,?,'PUBLISHED',?)
+                    VALUES (?,?,?,'',?,?,0,0,?,?, 'READING','COMIC',?,?,?,?,?,? ,?,'DRAFT',?)
                     """).params(workId, classification.kind(), limit(manga.title(), 300), cover,
                             classification.webtoon(), classification.statusLabel(), manga.slug(),
                             classification.category(), classification.webtoon() ? "VERTICAL" : "PAGED",
@@ -225,6 +228,7 @@ public class MangaLivreArchiveSyncService {
         }
         jdbc.sql("INSERT INTO external_identifier(work_id,provider,external_id) VALUES (?,?,?) ON CONFLICT DO NOTHING")
                 .params(workId, PROVIDER, Long.toString(manga.id())).update();
+        if (created) publicationPolicy.publishImportedIfEligible(workId);
         jdbc.sql("INSERT INTO work_title(work_id,title,title_norm,title_type,language) VALUES (?,?,lower(?),'PRIMARY','pt-BR') "
                         + "ON CONFLICT DO NOTHING")
                 .params(workId, limit(manga.title(), 300), limit(manga.title(), 300)).update();

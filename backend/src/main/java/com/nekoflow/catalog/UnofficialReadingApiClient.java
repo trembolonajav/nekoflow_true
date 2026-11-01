@@ -47,7 +47,7 @@ public class UnofficialReadingApiClient {
     public record Profile(String code, String name, String language, String integration,
                           boolean adultCatalog, String origin) {}
     public record Health(String status, long latencyMs, String language, int sampleSize,
-                         String checkedResource) {}
+                         String checkedResource, int levelsPassed, String message) {}
     public record SeriesSummary(String id, String title, String url, String coverUrl, String type,
                                 String status, Boolean adult, String language) {}
     public record SeriesPage(List<SeriesSummary> items, int page, int size, boolean hasMore) {}
@@ -137,11 +137,37 @@ public class UnofficialReadingApiClient {
         Profile profile = profile(provider);
         long started = System.nanoTime();
         String html = get(profile, "/", profile.origin(), false);
-        int sample = provider.equals(COMIX) ? comixCatalog(html, "", 1, 24).items().size()
-                : htmlCatalog(profile, html, "", 1, 24).items().size();
+        SeriesPage catalog = provider.equals(COMIX) ? comixCatalog(html, "", 1, 24)
+                : htmlCatalog(profile, html, "", 1, 24);
+        int sample = catalog.items().size();
         if (sample < 1) throw new ProviderException(profile.name() + " não retornou obras no catálogo público.");
-        return new Health("UP", Duration.ofNanos(System.nanoTime() - started).toMillis(),
-                profile.language(), sample, profile.origin());
+
+        int details = 0;
+        String checked = profile.origin();
+        String lastFailure = null;
+        for (SeriesSummary candidate : catalog.items().stream().limit(3).toList()) {
+            try {
+                SeriesDetail detail = series(provider, candidate.id());
+                details++;
+                checked = detail.url();
+                ChapterList units = chapters(provider, candidate.id());
+                if (units.totalElements() > 0 || !units.items().isEmpty()) {
+                    return new Health("HEALTHY", Duration.ofNanos(System.nanoTime() - started).toMillis(),
+                            profile.language(), sample, checked, 4,
+                            "Catálogo, ficha e capítulos responderam corretamente.");
+                }
+                lastFailure = "A ficha abriu, mas não retornou capítulos verificáveis.";
+            } catch (RuntimeException error) {
+                lastFailure = error.getMessage();
+            }
+        }
+
+        String message = details > 0
+                ? (lastFailure == null ? "Nenhuma amostra retornou capítulos verificáveis." : lastFailure)
+                : "O catálogo respondeu, mas as fichas de amostra falharam."
+                        + (lastFailure == null ? "" : " " + lastFailure);
+        return new Health("DEGRADED", Duration.ofNanos(System.nanoTime() - started).toMillis(),
+                profile.language(), sample, checked, details > 0 ? 3 : 2, message);
     }
 
     public SeriesPage catalog(String provider, int page, int size, String search) {

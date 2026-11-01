@@ -38,6 +38,7 @@ public class ReadingProviderArchiveSyncService {
     private final UnofficialReadingApiClient api;
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
+    private final PublicationPolicyService publicationPolicy;
     private final ExecutorService workers = Executors.newFixedThreadPool(3, runnable -> {
         Thread thread = new Thread(runnable, "reading-provider-archive-sync");
         thread.setDaemon(true);
@@ -47,10 +48,12 @@ public class ReadingProviderArchiveSyncService {
     private final Map<String, SyncState> states = new ConcurrentHashMap<>();
 
     public ReadingProviderArchiveSyncService(UnofficialReadingApiClient api, JdbcClient jdbc,
-                                             TransactionTemplate transactions) {
+                                             TransactionTemplate transactions,
+                                             PublicationPolicyService publicationPolicy) {
         this.api = api;
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.publicationPolicy = publicationPolicy;
         PROVIDERS.forEach(provider -> {
             running.put(provider, new AtomicBoolean());
             states.put(provider, SyncState.idle());
@@ -224,7 +227,7 @@ public class ReadingProviderArchiveSyncService {
                       airing_status,slug,media_family,work_format,reading_category,presentation_format,
                       synopsis_short,synopsis_full,synopsis_source,synopsis_language,story_status,
                       visibility,content_rating)
-                    VALUES (?,?,?,?,?,?,?,?,?, ?,?,'READING','COMIC',?,?, ?,?,?,?,?,'PUBLISHED',?)
+                    VALUES (?,?,?,?,?,?,?,?,?, ?,?,'READING','COMIC',?,?, ?,?,?,?,?,'DRAFT',?)
                     """).params(workId, classification.kind(), limit(detail.title(), 300),
                             limit(String.join(" | ", detail.alternativeTitles()), 4000), detail.coverUrl(),
                             classification.webtoon(), detail.year(), detail.chapterCount(), 0,
@@ -246,6 +249,7 @@ public class ReadingProviderArchiveSyncService {
         }
         jdbc.sql("INSERT INTO external_identifier(work_id,provider,external_id) VALUES (?,?,?) ON CONFLICT DO NOTHING")
                 .params(workId, info.providerId(), externalId).update();
+        if (created) publicationPolicy.publishImportedIfEligible(workId);
         jdbc.sql("INSERT INTO work_title(work_id,title,title_norm,title_type,language) VALUES "
                         + "(?,?,lower(?),'PRIMARY',?) ON CONFLICT DO NOTHING")
                 .params(workId, limit(detail.title(), 300), limit(detail.title(), 300), info.language()).update();

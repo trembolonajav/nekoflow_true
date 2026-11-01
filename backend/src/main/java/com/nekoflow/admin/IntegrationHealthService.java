@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -22,7 +23,9 @@ import org.springframework.stereotype.Service;
 public class IntegrationHealthService {
     public record Definition(String code, String name, String role, String category, String integration,
                              String language, String endpoint) {}
-    public record Result(String code, String status, Long latencyMs, String message, Instant checkedAt) {}
+    public record Result(String code, String status, Long latencyMs, int levelsPassed, String message,
+                         Instant checkedAt) {}
+    private record Check(String status, int levelsPassed, String message) {}
 
     private final AniListClient anilist;
     private final HiAnimeApiClient hianime;
@@ -30,18 +33,20 @@ public class IntegrationHealthService {
     private final WeebCentralApiClient weebcentral;
     private final SushiAnimesCatalogClient sushi;
     private final UnofficialReadingApiClient reading;
+    private final JdbcClient jdbc;
     private final Map<String, Result> results = new ConcurrentHashMap<>();
     private final List<Definition> definitions;
 
     public IntegrationHealthService(AniListClient anilist, HiAnimeApiClient hianime,
             MangaLivreApiClient mangalivre, WeebCentralApiClient weebcentral,
-            SushiAnimesCatalogClient sushi, UnofficialReadingApiClient reading) {
+            SushiAnimesCatalogClient sushi, UnofficialReadingApiClient reading, JdbcClient jdbc) {
         this.anilist = anilist;
         this.hianime = hianime;
         this.mangalivre = mangalivre;
         this.weebcentral = weebcentral;
         this.sushi = sushi;
         this.reading = reading;
+        this.jdbc = jdbc;
         this.definitions = List.of(
                 new Definition("anilist", "AniList", "Fichas, imagens, temporadas e relações", "METADATA", "OFFICIAL_PUBLIC_API", "multi", "https://graphql.anilist.co"),
                 new Definition("hianime", "HiAnime", "Episódios e players externos", "ANIME", "UNOFFICIAL_API", "multi", "/api/admin/sync/dashboard"),
@@ -66,8 +71,9 @@ public class IntegrationHealthService {
             item.put("language", definition.language());
             item.put("endpoint", definition.endpoint());
             item.put("status", result == null ? "UNKNOWN" : result.status());
-            item.put("ok", result != null && "UP".equals(result.status()));
+            item.put("ok", result != null && "HEALTHY".equals(result.status()));
             item.put("latencyMs", result == null ? null : result.latencyMs());
+            item.put("levelsPassed", result == null ? 0 : result.levelsPassed());
             item.put("message", result == null ? "Ainda não testada" : result.message());
             item.put("checkedAt", result == null ? null : result.checkedAt());
             item.put("meta", meta(definition, result));
@@ -82,14 +88,15 @@ public class IntegrationHealthService {
         long started = System.nanoTime();
         Result result;
         try {
-            check(code);
-            result = new Result(code, "UP", Duration.ofNanos(System.nanoTime() - started).toMillis(),
-                    "Resposta válida", Instant.now());
+            Check check = check(code);
+            result = new Result(code, check.status(), Duration.ofNanos(System.nanoTime() - started).toMillis(),
+                    check.levelsPassed(), check.message(), Instant.now());
         } catch (Exception error) {
-            result = new Result(code, "DOWN", Duration.ofNanos(System.nanoTime() - started).toMillis(),
-                    safeMessage(error), Instant.now());
+            result = new Result(code, "UNAVAILABLE", Duration.ofNanos(System.nanoTime() - started).toMillis(),
+                    0, safeMessage(error), Instant.now());
         }
         results.put(code, result);
+        persist(result);
         return list().stream().filter(item -> code.equals(item.get("code"))).findFirst().orElseThrow();
     }
 
@@ -104,17 +111,45 @@ public class IntegrationHealthService {
     @Scheduled(initialDelay = 20_000, fixedDelay = 1_800_000)
     public void scheduledHealthCheck() { testAll(); }
 
-    private void check(String code) throws Exception {
-        switch (code) {
-            case "anilist" -> anilist.health();
-            case "hianime" -> hianime.health();
-            case "sushi-animes" -> sushi.health();
-            case "mangalivre" -> mangalivre.health();
-            case "weebcentral-en" -> weebcentral.health();
+    private Check check(String code) throws Exception {
+        return switch (code) {
+            case "anilist" -> { anilist.health(); yield healthy(); }
+            case "hianime" -> { hianime.health(); yield healthy(); }
+            case "sushi-animes" -> { sushi.health(); yield healthy(); }
+            case "mangalivre" -> { mangalivre.health(); yield healthy(); }
+            case "weebcentral-en" -> { weebcentral.health(); yield healthy(); }
             case UnofficialReadingApiClient.TIA, UnofficialReadingApiClient.COMIX,
-                 UnofficialReadingApiClient.BUDDY -> reading.health(code);
+                 UnofficialReadingApiClient.BUDDY -> {
+                UnofficialReadingApiClient.Health health = reading.health(code);
+                yield new Check(health.status(), health.levelsPassed(), health.message());
+            }
             default -> throw new IllegalArgumentException("Integração inexistente.");
-        }
+        };
+    }
+
+    private static Check healthy() { return new Check("HEALTHY", 1, "Resposta válida"); }
+
+    public List<Map<String,Object>> history(String code) {
+        definitions.stream().filter(value -> value.code().equals(code)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Integração inexistente."));
+        return jdbc.sql("""
+                SELECT status,latency_ms,levels_passed,message,checked_at
+                FROM provider_health_check WHERE provider_code=?
+                ORDER BY checked_at DESC LIMIT 100
+                """).param(code).query((rs,n)->{
+                    Map<String,Object> item=new LinkedHashMap<>();
+                    for(int i=1;i<=rs.getMetaData().getColumnCount();i++)
+                        item.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));
+                    return item;
+                }).list();
+    }
+
+    private void persist(Result result) {
+        jdbc.sql("""
+                INSERT INTO provider_health_check(provider_code,status,latency_ms,levels_passed,message,checked_at)
+                VALUES (?,?,?,?,?,?)
+                """).params(result.code(),result.status(),result.latencyMs(),result.levelsPassed(),
+                        result.message(),result.checkedAt()).update();
     }
 
     private static String meta(Definition definition, Result result) {

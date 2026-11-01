@@ -19,7 +19,11 @@ public class CatalogAdminController {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
     private final AniListSyncService anilist;
-    public CatalogAdminController(JdbcClient jdbc,ObjectMapper mapper,AniListSyncService anilist){this.jdbc=jdbc;this.mapper=mapper;this.anilist=anilist;}
+    private final PublicationPolicyService publicationPolicy;
+    public CatalogAdminController(JdbcClient jdbc,ObjectMapper mapper,AniListSyncService anilist,
+                                  PublicationPolicyService publicationPolicy){
+        this.jdbc=jdbc;this.mapper=mapper;this.anilist=anilist;this.publicationPolicy=publicationPolicy;
+    }
 
     /** Puxa sinopse e banner diretamente do AniList (com atribuição e auditoria). */
     @PostMapping("/works/{publicId}/anilist-sync")
@@ -39,6 +43,57 @@ public class CatalogAdminController {
                 .param("q",q.trim()).param("like",like).query((rs,n)->{Map<String,Object> m=new java.util.LinkedHashMap<>();for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));return m;}).list();
     }
 
+    /** Fila editorial dos vínculos externos que não podem ser escolhidos automaticamente. */
+    @GetMapping("/identity-review")
+    public List<Map<String,Object>> identityReview(){
+        return jdbc.sql("""
+                SELECT e.id,e.work_id,w.public_id AS work_public_id,w.title,w.visibility,
+                       e.provider,e.external_id,e.entity_scope,e.match_status,e.review_reason
+                FROM external_identifier e
+                JOIN work w ON w.id=e.work_id
+                WHERE e.match_status='AMBIGUOUS'
+                ORDER BY e.provider,e.external_id,w.title,e.work_id
+                LIMIT 500
+                """).query((rs,n)->{Map<String,Object> m=new java.util.LinkedHashMap<>();for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));return m;}).list();
+    }
+
+    /** Confirma um vencedor ou rejeita um vínculo sem apagar o histórico coletado. */
+    @PutMapping("/works/{publicId}/identifiers/{identifierId}/{decision}") @Transactional
+    public Map<String,Object> decideIdentifier(@PathVariable UUID publicId,@PathVariable UUID identifierId,
+                                               @PathVariable String decision){
+        long workId=work(publicId);String value=decision.toUpperCase();
+        if(!List.of("CONFIRMED","REJECTED").contains(value))bad("Decisão de identidade inválida");
+        Map<String,Object> identifier=jdbc.sql("""
+                SELECT provider,external_id,entity_scope FROM external_identifier
+                WHERE id=? AND work_id=?
+                """).params(identifierId,workId).query((rs,n)->{
+                    Map<String,Object> item=new java.util.LinkedHashMap<>();
+                    item.put("provider",rs.getString("provider"));
+                    item.put("externalId",rs.getString("external_id"));
+                    item.put("scope",rs.getString("entity_scope"));
+                    return item;
+                }).optional()
+                .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Identificador não encontrado"));
+        if("CONFIRMED".equals(value)){
+            jdbc.sql("""
+                    UPDATE external_identifier SET match_status='REJECTED',verified_at=NULL,
+                      review_reason='Outro vínculo foi confirmado pela equipe editorial.'
+                    WHERE id<>? AND provider=? AND external_id=? AND entity_scope=?
+                    """).params(identifierId,identifier.get("provider"),identifier.get("externalId"),identifier.get("scope")).update();
+            jdbc.sql("""
+                    UPDATE external_identifier SET match_status='CONFIRMED',verified_at=now(),
+                      review_reason='Vínculo confirmado pela equipe editorial.' WHERE id=?
+                    """).param(identifierId).update();
+        }else{
+            jdbc.sql("""
+                    UPDATE external_identifier SET match_status='REJECTED',verified_at=NULL,
+                      review_reason='Vínculo rejeitado pela equipe editorial.' WHERE id=?
+                    """).param(identifierId).update();
+        }
+        audit(workId,"IDENTITY_"+value,null,json(Map.of("identifierId",identifierId,"identity",identifier)));
+        return Map.of("id",identifierId,"workId",publicId,"decision",value);
+    }
+
     @PatchMapping("/works/{publicId}") @Transactional
     public Map<String,Object> patch(@PathVariable UUID publicId,@RequestBody WorkPatch b){
         long id=work(publicId);String before=snapshot(id);
@@ -51,7 +106,12 @@ public class CatalogAdminController {
     @PutMapping("/works/{publicId}/visibility/{visibility}") @Transactional
     public Map<String,Object> visibility(@PathVariable UUID publicId,@PathVariable String visibility){
         String value=visibility.toUpperCase();if(!List.of("DRAFT","PUBLISHED","HIDDEN","ARCHIVED").contains(value))bad("Visibilidade inválida");
-        long id=work(publicId);String before=snapshot(id);jdbc.sql("UPDATE work SET visibility=?,updated_at=now() WHERE id=?").params(value,id).update();audit(id,"VISIBILITY_"+value,before,snapshot(id));return view(id);
+        long id=work(publicId);
+        if("PUBLISHED".equals(value)){
+            PublicationPolicyService.Decision decision=publicationPolicy.evaluate(id);
+            if(!decision.allowed())throw new ResponseStatusException(HttpStatus.CONFLICT,String.join(" ",decision.reasons()));
+        }
+        String before=snapshot(id);jdbc.sql("UPDATE work SET visibility=?,updated_at=now() WHERE id=?").params(value,id).update();audit(id,"VISIBILITY_"+value,before,snapshot(id));return view(id);
     }
 
     @PostMapping("/works/{publicId}/seasons") @Transactional

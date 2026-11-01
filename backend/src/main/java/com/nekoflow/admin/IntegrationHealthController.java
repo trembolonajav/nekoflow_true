@@ -28,4 +28,12 @@ public class IntegrationHealthController {
     }
 
     @PostMapping("/test-all") public List<Map<String, Object>> testAll() { return health.testAll(); }
+
+    @GetMapping("/{code}/history")
+    public List<Map<String,Object>> history(@PathVariable String code) {
+        try { return health.history(code); }
+        catch (IllegalArgumentException error) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, error.getMessage(), error);
+        }
+    }
 }

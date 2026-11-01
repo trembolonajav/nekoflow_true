@@ -813,6 +813,7 @@ function CatalogMaintenance() {
   const importCatalog = (dryRun) => api.post(`/api/admin/catalog/imports?dryRun=${dryRun}`,{}).then((r)=>setMsg({ok:true,text:`${dryRun?"Simulação":"Importação"}: ${r.created} novos, ${r.unchanged} preservados, ${r.rejected} rejeitados.`})).catch((e)=>setMsg({ok:false,text:errText(e)}));
   return <section style={{ ...card, display:"grid", gap:"14px" }}>
     <span style={{ fontFamily:F.serif,fontSize:"26px" }}>Revisão editorial</span>
+    <IdentityReview />
     <div style={{display:"flex",gap:"8px",flexWrap:"wrap"}}><button onClick={()=>importCatalog(true)} style={btn("secondary")}>Simular importação</button><button onClick={()=>importCatalog(false)} style={btn("secondary")}>Aplicar importação idempotente</button></div>
     <input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Buscar obra publicada ou rascunho" style={input}/>
     {!work && <div style={{display:"grid",gap:"6px"}}>{list.slice(0,10).map((w)=><button key={w.id} onClick={()=>pick(w)} style={{...btn("secondary"),textAlign:"left"}}>{w.title} · {w.media_family} · {w.visibility}</button>)}</div>}
@@ -828,6 +829,35 @@ function CatalogMaintenance() {
     {msg&&<span style={{fontSize:"13px",color:msg.ok?C.green:C.red}}>{msg.text}</span>}
     <span style={{fontSize:"12px",color:C.faint}}>Temporadas, episódios, edições, capítulos, relações e auditoria usam a mesma API editorial protegida.</span>
   </section>;
+}
+
+function IdentityReview() {
+  const [items, setItems] = useState([]);
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const load = useCallback(() => api.get("/api/admin/catalog/identity-review").then(setItems)
+    .catch((e) => setMsg({ ok:false, text:errText(e) })), []);
+  useEffect(() => { load(); }, [load]);
+  const decide = (item, decision) => {
+    setBusy(item.id); setMsg(null);
+    api.put(`/api/admin/catalog/works/${item.work_public_id}/identifiers/${item.id}/${decision}`, {})
+      .then(() => { setMsg({ok:true,text:decision === "CONFIRMED" ? "Identidade confirmada." : "Vínculo rejeitado."}); load(); })
+      .catch((e) => setMsg({ok:false,text:errText(e)}))
+      .finally(() => setBusy(null));
+  };
+  return <div style={{display:"grid",gap:"8px",padding:"12px",border:`1px solid ${C.line}`,borderRadius:"10px"}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:"10px",alignItems:"center",flexWrap:"wrap"}}>
+      <strong style={{fontSize:"14px"}}>Identidades ambíguas</strong>
+      <span style={{fontSize:"12px",color:items.length?C.amber:C.green}}>{items.length ? `${items.length} vínculos aguardando revisão` : "Fila vazia"}</span>
+    </div>
+    {items.slice(0,50).map((item) => <div key={item.id} style={{display:"flex",gap:"8px",alignItems:"center",flexWrap:"wrap",padding:"8px 0",borderTop:`1px solid ${C.line}`}}>
+      <span style={{flex:"1 1 320px",fontSize:"13px"}}><strong>{item.title}</strong> · {item.provider} / {item.external_id}<br/><small style={{color:C.faint}}>{item.review_reason}</small></span>
+      <button disabled={busy===item.id} onClick={()=>decide(item,"CONFIRMED")} style={btn("primary",busy===item.id)}>Confirmar esta obra</button>
+      <button disabled={busy===item.id} onClick={()=>decide(item,"REJECTED")} style={btn("secondary",busy===item.id)}>Rejeitar vínculo</button>
+    </div>)}
+    {items.length>50&&<span style={{fontSize:"12px",color:C.faint}}>Mostrando os primeiros 50 de {items.length} vínculos.</span>}
+    {msg&&<span style={{fontSize:"12px",color:msg.ok?C.green:C.red}}>{msg.text}</span>}
+  </div>;
 }
 
 /**

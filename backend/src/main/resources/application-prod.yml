@@ -1,0 +1,27 @@
+server:
+  error:
+    include-message: never
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+nekoflow:
+  demo:
+    enabled: false
+  scheduling:
+    enabled: true
+
+spring:
+  jpa:
+    show-sql: false
+  session:
+    jdbc:
+      initialize-schema: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

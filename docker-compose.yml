@@ -93,10 +93,6 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
-      tia-fetcher:
-        condition: service_healthy
-      comix-fetcher:
-        condition: service_healthy
 
   frontend:
     build: ./frontend

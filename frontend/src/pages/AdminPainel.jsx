@@ -518,7 +518,7 @@ class AdminPainelLogic extends DCLogic {
       message: p.message,
       testing: !!s.testing[p.code],
       test: () => this.testIntegration(p.code),
-      dot: p.status === "UNKNOWN" ? "#8F897D" : p.ok ? "#7FB77E" : "#E08A72",
+      dot: p.status === "UNKNOWN" ? "#8F897D" : p.ok ? "#7FB77E" : p.status === "DEGRADED" ? "#D4A84B" : "#E08A72",
       border: p.name === "HiAnime" ? (p.ok ? "rgba(127,183,126,.25)" : "rgba(217,115,91,.5)") : "rgba(240,238,233,.06)",
     }));
     const hours = (h) => (h >= 10 ? `${Math.round(h)} h` : h > 0 ? `${h.toFixed(1).replace(".", ",")} h` : "0 h");
@@ -1548,7 +1548,7 @@ function render(v) {
                       </span>
                       <span style={{ fontSize: "13px", color: "#D9D5CC" }}>{txt(v?.role)}</span>
                       <span style={{ fontSize: "12px", color: "#8F897D" }}>{txt(v?.meta)}</span>
-                      {v?.message ? <span style={{ fontSize: "11px", color: v?.status === "DOWN" ? "#E08A72" : "#8F897D" }}>{txt(v?.message)}</span> : null}
+                      {v?.message ? <span style={{ fontSize: "11px", color: v?.status === "UNAVAILABLE" ? "#E08A72" : v?.status === "DEGRADED" ? "#D4A84B" : "#8F897D" }}>{txt(v?.message)}</span> : null}
                       <button
                         onClick={v?.test}
                         disabled={v?.testing}

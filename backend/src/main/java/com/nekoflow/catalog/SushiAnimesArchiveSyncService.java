@@ -37,6 +37,7 @@ public class SushiAnimesArchiveSyncService {
     private final SushiAnimesCatalogClient api;
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
+    private final PublicationPolicyService publicationPolicy;
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService coordinator = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "sushi-animes-archive-sync");
@@ -46,10 +47,12 @@ public class SushiAnimesArchiveSyncService {
     private volatile SyncState state = SyncState.idle();
 
     public SushiAnimesArchiveSyncService(SushiAnimesCatalogClient api, JdbcClient jdbc,
-                                         TransactionTemplate transactions) {
+                                         TransactionTemplate transactions,
+                                         PublicationPolicyService publicationPolicy) {
         this.api = api;
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.publicationPolicy = publicationPolicy;
     }
 
     public synchronized Map<String, Object> start(long actorId, boolean refresh) {
@@ -182,7 +185,7 @@ public class SushiAnimesArchiveSyncService {
                                      airing_status,slug,media_family,work_format,original_language,origin_country,
                                      synopsis_short,synopsis_full,synopsis_source,synopsis_language,
                                      story_status,visibility,content_rating)
-                    VALUES (?,'anime',?,?,?,FALSE,?,0,0,?,?,'ANIMATION','TV','ja','JP',?,?,?,?,?,'PUBLISHED',?)
+                    VALUES (?,'anime',?,?,?,FALSE,?,0,0,?,?,'ANIMATION','TV','ja','JP',?,?,?,?,?,'DRAFT',?)
                     """).params(workId, limit(canonicalTitle, 300), alternativeTitles(detail), cover(detail),
                             year(detail), statusLabel(detail), uniqueSlug(canonicalSlug, ref.id()), synopsis(detail),
                             synopsis(detail), PROVIDER_NAME, "pt-BR", storyStatus(detail), contentRating(detail)).update();
@@ -203,6 +206,7 @@ public class SushiAnimesArchiveSyncService {
         String externalKey = ref.id();
         jdbc.sql("INSERT INTO external_identifier(work_id,provider,external_id) VALUES (?,?,?) ON CONFLICT DO NOTHING")
                 .params(workId, PROVIDER_ID, externalKey).update();
+        if (created) publicationPolicy.publishImportedIfEligible(workId);
         jdbc.sql("INSERT INTO work_title(work_id,title,title_norm,title_type,language) VALUES (?,?,lower(?),'PRIMARY','ja-Latn') ON CONFLICT DO NOTHING")
                 .params(workId, limit(canonicalTitle, 300), limit(canonicalTitle, 300)).update();
         if (detail != null && detail.alternativeTitle() != null) {

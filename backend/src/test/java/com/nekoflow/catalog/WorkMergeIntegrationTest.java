@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -19,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /** Fusão de obras duplicadas contra um PostgreSQL descartável: soma, não sobrescreve. */
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost"})
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class WorkMergeIntegrationTest {
 
     @Container
@@ -30,6 +32,40 @@ class WorkMergeIntegrationTest {
     @Autowired WorkMergeService merges;
     @Autowired LanguageAvailabilityService languages;
     @Autowired com.nekoflow.media.ServerHealthService health;
+    @Autowired PublicationPolicyService publicationPolicy;
+
+    @Test
+    void conflictingExternalIdentityRequiresReviewBeforePublication() {
+        work(990071, "manga", "READING", "COMIC", "Teste Identidade A", "teste-identidade-a");
+        work(990072, "manga", "READING", "COMIC", "Teste Identidade B", "teste-identidade-b");
+        jdbc.sql("UPDATE work SET visibility='DRAFT' WHERE id IN (990071,990072)").update();
+        ext(990071, "PROVEDOR_TESTE", "mesmo-id");
+        ext(990072, "PROVEDOR_TESTE", "mesmo-id");
+
+        assertThat(jdbc.sql("SELECT match_status FROM external_identifier WHERE provider='PROVEDOR_TESTE' ORDER BY work_id")
+                .query(String.class).list()).containsExactly("AMBIGUOUS", "AMBIGUOUS");
+        assertThat(publicationPolicy.evaluate(990071).allowed()).isFalse();
+        assertThat(publicationPolicy.publishImportedIfEligible(990072)).isFalse();
+        assertThat(jdbc.sql("SELECT visibility FROM work WHERE id=990072").query(String.class).single())
+                .isEqualTo("DRAFT");
+    }
+
+    @Test
+    void contentRatingDoesNotBlockPublication() {
+        long[] works = {990081, 990082, 990083};
+        String[] ratings = {"ADULT", "EXPLICIT", null};
+        for (int i = 0; i < works.length; i++) {
+            work(works[i], "manga", "READING", "COMIC", "Teste Classificacao " + i,
+                    "teste-classificacao-" + i);
+            jdbc.sql("UPDATE work SET visibility='DRAFT',content_rating=? WHERE id=?")
+                    .params(ratings[i], works[i]).update();
+            ext(works[i], "CLASSIFICACAO_TESTE", Long.toString(works[i]));
+            assertThat(publicationPolicy.publishImportedIfEligible(works[i])).isTrue();
+        }
+
+        assertThat(jdbc.sql("SELECT count(*) FROM work WHERE id IN (990081,990082,990083) AND visibility='PUBLISHED'")
+                .query(Long.class).single()).isEqualTo(3);
+    }
 
     @Test
     void sameAniListAnimeIsMergedAddingServersInsteadOfOverwriting() {

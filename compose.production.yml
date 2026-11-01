@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-nekoflow}
+      POSTGRES_USER: ${DB_USER:-nekoflow}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no ambiente de producao}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nekoflow} -d ${DB_NAME:-nekoflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [internal]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-nekoflow}
+      DB_USER: ${DB_USER:-nekoflow}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no ambiente de producao}
+      NEKOFLOW_PUBLIC_URL: ${NEKOFLOW_PUBLIC_URL:?Defina a URL HTTPS publica}
+      MEDIA_STORAGE_DIR: /data/media
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?Defina MEDIA_SIGNING_SECRET com alta entropia}
+      MAIL_HOST: ${MAIL_HOST:?Defina o servidor SMTP de producao}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_AUTH: ${MAIL_AUTH:-true}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      HIANIME_SYNC_ENABLED: ${HIANIME_SYNC_ENABLED:-true}
+      WEEBCENTRAL_EN_ENABLED: ${WEEBCENTRAL_EN_ENABLED:-true}
+      SUSHI_ANIMES_ENABLED: ${SUSHI_ANIMES_ENABLED:-true}
+      TIAMANHWA_FETCHER_URL: ${TIAMANHWA_FETCHER_URL:-}
+      TIA_FETCHER_SECRET: ${TIA_FETCHER_SECRET:-}
+      COMIX_FETCHER_URL: ${COMIX_FETCHER_URL:-}
+      COMIX_FETCHER_SECRET: ${COMIX_FETCHER_SECRET:-}
+      NEKOFLOW_BOOTSTRAP_ADMIN: ${NEKOFLOW_BOOTSTRAP_ADMIN:-false}
+      NEKOFLOW_BOOTSTRAP_ADMIN_USERNAME: ${NEKOFLOW_BOOTSTRAP_ADMIN_USERNAME:-}
+      NEKOFLOW_BOOTSTRAP_ADMIN_EMAIL: ${NEKOFLOW_BOOTSTRAP_ADMIN_EMAIL:-}
+      NEKOFLOW_BOOTSTRAP_ADMIN_PASSWORD: ${NEKOFLOW_BOOTSTRAP_ADMIN_PASSWORD:-}
+    volumes:
+      - media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?Defina MEDIA_SIGNING_SECRET com alta entropia}
+    volumes:
+      - media:/var/lib/nekoflow/media:ro
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - backend
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:
+  media:

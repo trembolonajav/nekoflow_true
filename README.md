@@ -90,6 +90,10 @@ cd frontend && npm test && npm run build
 cd backend && mvn test
 ```
 
+Para produção, use a composição endurecida e o checklist de segredos em
+[`docs/production-deployment.md`](docs/production-deployment.md). Ela expõe somente o frontend,
+desliga o modo de demonstração e não torna os fetchers opcionais uma dependência do boot.
+
 ## Telas e rotas
 
 | Tela                       | Rota                        | Arquivo                               |

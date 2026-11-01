@@ -44,6 +44,7 @@ public class WeebCentralArchiveSyncService {
     private final WeebCentralApiClient api;
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
+    private final PublicationPolicyService publicationPolicy;
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService coordinator = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "weebcentral-en-archive-sync");
@@ -53,10 +54,12 @@ public class WeebCentralArchiveSyncService {
     private volatile SyncState state = SyncState.idle();
 
     public WeebCentralArchiveSyncService(WeebCentralApiClient api, JdbcClient jdbc,
-                                         TransactionTemplate transactions) {
+                                         TransactionTemplate transactions,
+                                         PublicationPolicyService publicationPolicy) {
         this.api = api;
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.publicationPolicy = publicationPolicy;
     }
 
     public synchronized Map<String, Object> start(long actorId, boolean refresh) {
@@ -216,7 +219,7 @@ public class WeebCentralArchiveSyncService {
                                      airing_status,slug,media_family,work_format,reading_category,
                                      presentation_format,synopsis_short,synopsis_full,
                                      synopsis_source,synopsis_language,story_status,visibility,content_rating)
-                    VALUES (?,?,?,'',?,?,?,0,0,?,?, 'READING','COMIC',?,?,?,?,?,?,?,'PUBLISHED',?)
+                    VALUES (?,?,?,'',?,?,?,0,0,?,?, 'READING','COMIC',?,?,?,?,?,?,?,'DRAFT',?)
                     """).params(workId, classification.kind(), limit(detail.title(), 300), detail.coverUrl(),
                             classification.webtoon(), detail.year(), classification.statusLabel(), slug,
                             classification.category(), classification.webtoon() ? "VERTICAL" : "PAGED",
@@ -237,6 +240,7 @@ public class WeebCentralArchiveSyncService {
         }
         jdbc.sql("INSERT INTO external_identifier(work_id,provider,external_id) VALUES (?,?,?) ON CONFLICT DO NOTHING")
                 .params(workId, PROVIDER_ID, index.id()).update();
+        if (created) publicationPolicy.publishImportedIfEligible(workId);
         jdbc.sql("INSERT INTO work_title(work_id,title,title_norm,title_type,language) VALUES (?,?,lower(?),'PRIMARY','en') "
                         + "ON CONFLICT DO NOTHING")
                 .params(workId, limit(detail.title(), 300), limit(detail.title(), 300)).update();
