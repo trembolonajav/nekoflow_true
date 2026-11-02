@@ -45,16 +45,34 @@ public class CatalogAdminController {
 
     /** Fila editorial dos vínculos externos que não podem ser escolhidos automaticamente. */
     @GetMapping("/identity-review")
-    public List<Map<String,Object>> identityReview(){
+    public List<Map<String,Object>> identityReview(@RequestParam(defaultValue="") String kind,
+                                                   @RequestParam(defaultValue="") String provider){
         return jdbc.sql("""
                 SELECT e.id,e.work_id,w.public_id AS work_public_id,w.title,w.visibility,
-                       e.provider,e.external_id,e.entity_scope,e.match_status,e.review_reason
+                       e.provider,e.external_id,e.entity_scope,e.match_status,e.conflict_kind,
+                       e.review_priority,e.review_reason
                 FROM external_identifier e
                 JOIN work w ON w.id=e.work_id
                 WHERE e.match_status='AMBIGUOUS'
-                ORDER BY e.provider,e.external_id,w.title,e.work_id
+                  AND (:kind='' OR e.conflict_kind=:kind)
+                  AND (:provider='' OR e.provider=:provider)
+                ORDER BY CASE e.review_priority WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END,
+                         e.provider,e.external_id,w.title,e.work_id
                 LIMIT 500
-                """).query((rs,n)->{Map<String,Object> m=new java.util.LinkedHashMap<>();for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));return m;}).list();
+                """).param("kind",kind.toUpperCase()).param("provider",provider.toUpperCase())
+                .query((rs,n)->{Map<String,Object> m=new java.util.LinkedHashMap<>();for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));return m;}).list();
+    }
+
+    @GetMapping("/identity-review/summary")
+    public List<Map<String,Object>> identityReviewSummary(){
+        return jdbc.sql("""
+                SELECT conflict_kind,review_priority,provider,count(*) AS links,
+                       count(DISTINCT (provider,external_id,entity_scope)) AS conflict_groups
+                FROM external_identifier WHERE match_status='AMBIGUOUS'
+                GROUP BY conflict_kind,review_priority,provider
+                ORDER BY CASE review_priority WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END,
+                         conflict_kind,provider
+                """).query().listOfRows();
     }
 
     /** Confirma um vencedor ou rejeita um vínculo sem apagar o histórico coletado. */

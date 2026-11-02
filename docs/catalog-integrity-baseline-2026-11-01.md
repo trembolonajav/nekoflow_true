@@ -52,6 +52,22 @@ O backup de 103.196.266 bytes foi restaurado em uma base temporária separada, c
 
 A base temporária e a cópia do dump dentro do container foram removidas depois da validação. O banco ativo permaneceu na V33 e não foi alterado.
 
+### PR-03 — classificação e saneamento
+
+Em 02/11/2026, o mesmo backup foi restaurado novamente e migrado da V33 até a V36. O ensaio confirmou:
+
+- 37 migrations validadas e V34–V36 aplicadas em 30,196 segundos;
+- 3.920 vínculos ambíguos classificados, sem nenhum item sem categoria;
+- 56 vínculos em 10 grupos `PROVIDER_COLLISION`, prioridade alta;
+- 790 vínculos em 393 grupos `DUPLICATE_CANDIDATE`, prioridade baixa;
+- 3.074 vínculos em 1.517 grupos `REVIEW_REQUIRED`, prioridade média;
+- nenhuma chave duplicada permaneceu `CONFIRMED`;
+- as 21 obras com `available_units > total_units` foram corrigidas e a inconsistência caiu para zero;
+- a migration registrou em `admin_audit` os IDs e valores antes/depois das 21 correções;
+- as 80.892 obras e os 3 usuários foram preservados.
+
+As categorias apenas priorizam a fila editorial. Elas não confirmam identidade, não fundem obras e não removem vínculos. Novas colisões entram como `REVIEW_REQUIRED` e continuam bloqueadas para publicação automática. A segunda base temporária e a cópia do dump também foram removidas após a validação; o banco ativo continuou na V33.
+
 ## Maiores conflitos externos
 
 | Provedor | ID externo | Obras vinculadas |

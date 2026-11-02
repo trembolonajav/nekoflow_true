@@ -833,10 +833,15 @@ function CatalogMaintenance() {
 
 function IdentityReview() {
   const [items, setItems] = useState([]);
+  const [summary, setSummary] = useState([]);
+  const [kind, setKind] = useState("");
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState(null);
-  const load = useCallback(() => api.get("/api/admin/catalog/identity-review").then(setItems)
-    .catch((e) => setMsg({ ok:false, text:errText(e) })), []);
+  const load = useCallback(() => Promise.all([
+    api.get(`/api/admin/catalog/identity-review${kind ? `?kind=${kind}` : ""}`),
+    api.get("/api/admin/catalog/identity-review/summary"),
+  ]).then(([queue, totals]) => { setItems(queue); setSummary(totals); })
+    .catch((e) => setMsg({ ok:false, text:errText(e) })), [kind]);
   useEffect(() => { load(); }, [load]);
   const decide = (item, decision) => {
     setBusy(item.id); setMsg(null);
@@ -850,8 +855,12 @@ function IdentityReview() {
       <strong style={{fontSize:"14px"}}>Identidades ambíguas</strong>
       <span style={{fontSize:"12px",color:items.length?C.amber:C.green}}>{items.length ? `${items.length} vínculos aguardando revisão` : "Fila vazia"}</span>
     </div>
+    <div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}>
+      <button onClick={()=>setKind("")} style={chip(!kind)}>Todas</button>
+      {[...new Set(summary.map(x=>x.conflict_kind).filter(Boolean))].map(x=><button key={x} onClick={()=>setKind(x)} style={chip(kind===x)}>{x}</button>)}
+    </div>
     {items.slice(0,50).map((item) => <div key={item.id} style={{display:"flex",gap:"8px",alignItems:"center",flexWrap:"wrap",padding:"8px 0",borderTop:`1px solid ${C.line}`}}>
-      <span style={{flex:"1 1 320px",fontSize:"13px"}}><strong>{item.title}</strong> · {item.provider} / {item.external_id}<br/><small style={{color:C.faint}}>{item.review_reason}</small></span>
+      <span style={{flex:"1 1 320px",fontSize:"13px"}}><strong>{item.title}</strong> · {item.provider} / {item.external_id}<br/><small style={{color:item.review_priority==="HIGH"?C.red:C.faint}}>{item.conflict_kind} · {item.review_priority} · {item.review_reason}</small></span>
       <button disabled={busy===item.id} onClick={()=>decide(item,"CONFIRMED")} style={btn("primary",busy===item.id)}>Confirmar esta obra</button>
       <button disabled={busy===item.id} onClick={()=>decide(item,"REJECTED")} style={btn("secondary",busy===item.id)}>Rejeitar vínculo</button>
     </div>)}

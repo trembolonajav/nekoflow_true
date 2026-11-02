@@ -44,6 +44,10 @@ class WorkMergeIntegrationTest {
 
         assertThat(jdbc.sql("SELECT match_status FROM external_identifier WHERE provider='PROVEDOR_TESTE' ORDER BY work_id")
                 .query(String.class).list()).containsExactly("AMBIGUOUS", "AMBIGUOUS");
+        assertThat(jdbc.sql("SELECT DISTINCT conflict_kind FROM external_identifier WHERE provider='PROVEDOR_TESTE'")
+                .query(String.class).list()).containsExactly("REVIEW_REQUIRED");
+        assertThat(jdbc.sql("SELECT DISTINCT review_priority FROM external_identifier WHERE provider='PROVEDOR_TESTE'")
+                .query(String.class).list()).containsExactly("MEDIUM");
         assertThat(publicationPolicy.evaluate(990071).allowed()).isFalse();
         assertThat(publicationPolicy.publishImportedIfEligible(990072)).isFalse();
         assertThat(jdbc.sql("SELECT visibility FROM work WHERE id=990072").query(String.class).single())
