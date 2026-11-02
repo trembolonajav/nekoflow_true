@@ -136,12 +136,13 @@ public class HiAnimeCatalogSeeder implements ApplicationRunner {
         List<String> hosts = new ArrayList<>();
         provider.path("allowedHosts").forEach(n -> hosts.add(n.asText()));
         jdbc.sql("""
-                INSERT INTO media_provider(id,code,name,media_kind,allowed_hosts,enabled,terms_note)
+                INSERT INTO media_provider(id,code,name,media_kind,allowed_hosts,enabled,terms_note,registry_code)
                 VALUES (:id,'HIANIME_API_EMBED','HiAnime API · player externo','VIDEO',
                         string_to_array(:hosts,','),true,
-                        'Players externos indexados pela API pública não oficial; o NekoFlow não hospeda nem retransmite a mídia.')
+                        'Players externos indexados pela API pública não oficial; o NekoFlow não hospeda nem retransmite a mídia.',
+                        'hianime')
                 ON CONFLICT (code) DO UPDATE SET allowed_hosts=EXCLUDED.allowed_hosts,
-                    enabled=true, terms_note=EXCLUDED.terms_note
+                    enabled=true, terms_note=EXCLUDED.terms_note,registry_code=EXCLUDED.registry_code
                 """).param("id", PROVIDER_ID).param("hosts", String.join(",", hosts)).update();
         return jdbc.sql("SELECT id FROM media_provider WHERE code='HIANIME_API_EMBED'")
                 .query(UUID.class).single();

@@ -4,7 +4,7 @@ Relatório obtido em transação `READ ONLY` no PostgreSQL local ativo. Nenhum v
 
 ## Estado do banco ativo
 
-- Flyway aplicado até V33; V34 e V35 permanecem pendentes de implantação controlada.
+- Flyway aplicado até V33; V34–V37 permanecem pendentes de implantação controlada.
 - 85.608 obras: 85.585 publicadas, 1.124 de animação e 84.484 de leitura.
 - 1.956 chaves externas conflitantes, envolvendo 4.018 vínculos.
 - 399 grupos com título exato repetido, envolvendo 855 obras. Título repetido é fila de revisão, não autorização para merge.
@@ -68,6 +68,21 @@ Em 02/11/2026, o mesmo backup foi restaurado novamente e migrado da V33 até a V
 
 As categorias apenas priorizam a fila editorial. Elas não confirmam identidade, não fundem obras e não removem vínculos. Novas colisões entram como `REVIEW_REQUIRED` e continuam bloqueadas para publicação automática. A segunda base temporária e a cópia do dump também foram removidas após a validação; o banco ativo continuou na V33.
 
+### PR-04 — registro central de provedores
+
+Em 02/11/2026, a V37 foi validada primeiro em PostgreSQL vazio e depois sobre uma nova restauração isolada do backup legado. O ensaio confirmou:
+
+- 10 provedores no registro central, dos quais 8 possuem teste de saúde automatizado;
+- capacidades, idiomas, tipo de integração, situação de autorização, endpoint, estado e prioridade editorial reunidos no mesmo contrato;
+- todos os 5 provedores de mídia legados vinculados ao registro, sem vínculo conhecido órfão;
+- 11.378 fontes FIB, 19.163 fontes Sushi e 5.003 fontes HiAnime subordinadas à prioridade do registro;
+- prioridade inicial FIB 10, Sushi 20 e HiAnime 30, ajustável pela API administrativa sem alteração do Player;
+- provedores desabilitados no registro deixam de ser oferecidos pelo playback e pelo manifesto de disponibilidade;
+- histórico de saúde V35 incorporado à visão administrativa do provedor;
+- as 80.892 obras e os 3 usuários preservados.
+
+O teste de integração alterou a preferência entre FIB e HiAnime somente no registro e confirmou a inversão da primeira fonte retornada. A base temporária e os arquivos copiados para o contêiner foram removidos após a validação. O banco ativo permaneceu na V33.
+
 ## Maiores conflitos externos
 
 | Provedor | ID externo | Obras vinculadas |
@@ -91,4 +106,4 @@ Execute a consulta completa, de modo somente leitura, com:
 Get-Content -Raw tools\catalog_integrity_report.sql | docker exec -i nekoflow_true-postgres-1 psql -U nekoflow -d nekoflow
 ```
 
-Antes de qualquer correção em massa: congelar importadores, gerar novo backup, aplicar V34/V35 em homologação restaurada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.
+Antes de qualquer correção em massa: congelar importadores, gerar novo backup, aplicar V34–V37 em homologação restaurada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.

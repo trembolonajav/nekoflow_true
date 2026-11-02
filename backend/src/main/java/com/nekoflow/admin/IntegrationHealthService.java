@@ -21,8 +21,6 @@ import org.springframework.stereotype.Service;
 /** Inventário e monitor ativo das integrações externas do NekoFlow. */
 @Service
 public class IntegrationHealthService {
-    public record Definition(String code, String name, String role, String category, String integration,
-                             String language, String endpoint) {}
     public record Result(String code, String status, Long latencyMs, int levelsPassed, String message,
                          Instant checkedAt) {}
     private record Check(String status, int levelsPassed, String message) {}
@@ -34,12 +32,13 @@ public class IntegrationHealthService {
     private final SushiAnimesCatalogClient sushi;
     private final UnofficialReadingApiClient reading;
     private final JdbcClient jdbc;
+    private final ProviderRegistryService registry;
     private final Map<String, Result> results = new ConcurrentHashMap<>();
-    private final List<Definition> definitions;
 
     public IntegrationHealthService(AniListClient anilist, HiAnimeApiClient hianime,
             MangaLivreApiClient mangalivre, WeebCentralApiClient weebcentral,
-            SushiAnimesCatalogClient sushi, UnofficialReadingApiClient reading, JdbcClient jdbc) {
+            SushiAnimesCatalogClient sushi, UnofficialReadingApiClient reading, JdbcClient jdbc,
+            ProviderRegistryService registry) {
         this.anilist = anilist;
         this.hianime = hianime;
         this.mangalivre = mangalivre;
@@ -47,29 +46,27 @@ public class IntegrationHealthService {
         this.sushi = sushi;
         this.reading = reading;
         this.jdbc = jdbc;
-        this.definitions = List.of(
-                new Definition("anilist", "AniList", "Fichas, imagens, temporadas e relações", "METADATA", "OFFICIAL_PUBLIC_API", "multi", "https://graphql.anilist.co"),
-                new Definition("hianime", "HiAnime", "Episódios e players externos", "ANIME", "UNOFFICIAL_API", "multi", "/api/admin/sync/dashboard"),
-                new Definition("sushi-animes", "Sushi Animes", "Catálogo e streaming autorizado", "ANIME", "AUTHORIZED_PARTNERSHIP", "pt-BR", "/api/admin/catalog/sushi-animes/archive/status"),
-                new Definition("mangalivre", "MangaLivre", "Mangás, manhwas e webtoons", "READING", "UNOFFICIAL_API", "pt-BR", "/api/v1/providers/mangalivre/health"),
-                new Definition("weebcentral-en", "WeebCentral", "Catálogo de leitura em inglês", "READING", "UNOFFICIAL_API", "en", "/api/v1/providers/weebcentral-en/health"),
-                new Definition(UnofficialReadingApiClient.TIA, "TiaManhwa", "Manhwas e pornhwas em português", "READING", "AUTHORIZED_UNOFFICIAL_API", "pt-BR", "/api/v1/providers/tiamanhwa-ptbr/health"),
-                new Definition(UnofficialReadingApiClient.COMIX, "Comix", "Mangás, manhwas e manhuas em inglês", "READING", "UNOFFICIAL_API", "en", "/api/v1/providers/comix-en/health"),
-                new Definition(UnofficialReadingApiClient.BUDDY, "ManhwaBuddy", "Manhwas e webtoons em inglês", "READING", "AUTHORIZED_UNOFFICIAL_API", "en", "/api/v1/providers/manhwabuddy-en/health"));
+        this.registry = registry;
     }
 
     public List<Map<String, Object>> list() {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Definition definition : definitions) {
+        boolean loadPersistedHistory = results.isEmpty();
+        for (ProviderRegistryService.Definition definition : registry.healthDefinitions()) {
             Result result = results.get(definition.code());
+            if (result == null && loadPersistedHistory) result = latest(definition.code());
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("code", definition.code());
             item.put("name", definition.name());
             item.put("role", definition.role());
             item.put("category", definition.category());
             item.put("integration", definition.integration());
-            item.put("language", definition.language());
+            item.put("languages", definition.languages());
+            item.put("language", String.join(",", definition.languages()));
             item.put("endpoint", definition.endpoint());
+            item.put("authorizationStatus", definition.authorizationStatus());
+            item.put("capabilities", definition.capabilities());
+            item.put("editorialPriority", definition.editorialPriority());
             item.put("status", result == null ? "UNKNOWN" : result.status());
             item.put("ok", result != null && "HEALTHY".equals(result.status()));
             item.put("latencyMs", result == null ? null : result.latencyMs());
@@ -83,7 +80,8 @@ public class IntegrationHealthService {
     }
 
     public Map<String, Object> test(String code) {
-        Definition definition = definitions.stream().filter(value -> value.code().equals(code)).findFirst()
+        ProviderRegistryService.Definition definition = registry.healthDefinitions().stream()
+                .filter(value -> value.code().equals(code)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Integração inexistente."));
         long started = System.nanoTime();
         Result result;
@@ -101,7 +99,7 @@ public class IntegrationHealthService {
     }
 
     public List<Map<String, Object>> testAll() {
-        List<CompletableFuture<Void>> tasks = definitions.stream()
+        List<CompletableFuture<Void>> tasks = registry.healthDefinitions().stream()
                 .map(definition -> CompletableFuture.runAsync(() -> test(definition.code())))
                 .toList();
         tasks.forEach(CompletableFuture::join);
@@ -130,7 +128,7 @@ public class IntegrationHealthService {
     private static Check healthy() { return new Check("HEALTHY", 1, "Resposta válida"); }
 
     public List<Map<String,Object>> history(String code) {
-        definitions.stream().filter(value -> value.code().equals(code)).findFirst()
+        registry.healthDefinitions().stream().filter(value -> value.code().equals(code)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Integração inexistente."));
         return jdbc.sql("""
                 SELECT status,latency_ms,levels_passed,message,checked_at
@@ -152,15 +150,26 @@ public class IntegrationHealthService {
                         result.message(),result.checkedAt()).update();
     }
 
-    private static String meta(Definition definition, Result result) {
+    private Result latest(String code) {
+        return jdbc.sql("""
+                SELECT provider_code,status,latency_ms,levels_passed,message,checked_at
+                FROM provider_health_check WHERE provider_code=?
+                ORDER BY checked_at DESC LIMIT 1
+                """).param(code).query((rs, n) -> new Result(rs.getString(1), rs.getString(2),
+                        (Long) rs.getObject(3), rs.getInt(4), rs.getString(5),
+                        rs.getTimestamp(6).toInstant())).optional().orElse(null);
+    }
+
+    private static String meta(ProviderRegistryService.Definition definition, Result result) {
         String kind = switch (definition.integration()) {
             case "OFFICIAL_PUBLIC_API" -> "API oficial pública";
             case "AUTHORIZED_PARTNERSHIP" -> "Parceria autorizada";
             case "AUTHORIZED_UNOFFICIAL_API" -> "API não oficial autorizada";
             default -> "API não oficial";
         };
-        if (result == null) return kind + " · " + definition.language() + " · ainda não testada";
-        return kind + " · " + definition.language() + " · " + result.status()
+        String languages = String.join(", ", definition.languages());
+        if (result == null) return kind + " · " + languages + " · ainda não testada";
+        return kind + " · " + languages + " · " + result.status()
                 + (result.latencyMs() == null ? "" : " · " + result.latencyMs() + " ms");
     }
 

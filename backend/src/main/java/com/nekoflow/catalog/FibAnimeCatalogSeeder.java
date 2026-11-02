@@ -213,12 +213,13 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
             hosts.append(host.asText());
         }
         jdbc.sql("""
-                INSERT INTO media_provider(id,code,name,media_kind,allowed_hosts,enabled,terms_note)
+                INSERT INTO media_provider(id,code,name,media_kind,allowed_hosts,enabled,terms_note,registry_code)
                 VALUES (:id,'FIB_ANIME_MEDIA','FIB Anime · mídia própria','VIDEO',
                         string_to_array(:hosts,','),true,
-                        'Fontes migradas da infraestrutura FIB Anime para o NekoFlow com autorização do proprietário em 2026-10-21.')
+                        'Fontes migradas da infraestrutura FIB Anime para o NekoFlow com autorização do proprietário em 2026-10-21.',
+                        'fib-anime')
                 ON CONFLICT (code) DO UPDATE SET allowed_hosts=EXCLUDED.allowed_hosts, enabled=true,
-                    terms_note=EXCLUDED.terms_note
+                    terms_note=EXCLUDED.terms_note,registry_code=EXCLUDED.registry_code
                 """).param("id", FIB_MEDIA_PROVIDER_ID).param("hosts", hosts.toString()).update();
     }
 

@@ -31,7 +31,12 @@ public class MediaProviders {
         if (id == null) {
             return java.util.Optional.empty();
         }
-        return jdbc.sql("SELECT id, code, name, media_kind, allowed_hosts, enabled FROM media_provider WHERE id = ?")
+        return jdbc.sql("""
+                SELECT mp.id,mp.code,mp.name,mp.media_kind,mp.allowed_hosts,
+                       mp.enabled AND COALESCE(pr.enabled,true)
+                FROM media_provider mp LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
+                WHERE mp.id = ?
+                """)
                 .param(id)
                 .query((rs, n) -> new Provider(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
                         rs.getString(4), Arrays.asList((String[]) rs.getArray(5).getArray()), rs.getBoolean(6)))

@@ -64,6 +64,7 @@ class MediaIntegrationTest {
 
     RequestPostProcessor user;
     RequestPostProcessor editor;
+    RequestPostProcessor admin;
     UUID videoProvider;
     UUID imageProvider;
     long animeId;
@@ -81,8 +82,11 @@ class MediaIntegrationTest {
                 AccountStatus.ACTIVE);
         long editorId = users.create("midia_e_" + tag, "e" + tag + "@teste.local", "Editor", "x", Role.EDITOR,
                 AccountStatus.ACTIVE);
+        long adminId = users.create("midia_a_" + tag, "a" + tag + "@teste.local", "Admin", "x", Role.ADMIN,
+                AccountStatus.ACTIVE);
         user = as(userId, Role.USER);
         editor = as(editorId, Role.EDITOR);
+        admin = as(adminId, Role.ADMIN);
 
         videoProvider = provider("VIDEO_" + tag, "VIDEO", "video.example.test");
         imageProvider = provider("IMAGE_" + tag, "IMAGE", "img.example.test");
@@ -136,6 +140,44 @@ class MediaIntegrationTest {
         mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback/sources/" + external1 + "/access"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("SOURCE_NOT_PLAYABLE"));
+    }
+
+    @Test
+    void providerRegistryChangesSourcePreferenceWithoutChangingThePlayer() throws Exception {
+        jdbc.sql("UPDATE media_provider SET registry_code='fib-anime' WHERE id=?").param(videoProvider).update();
+        UUID alternativeProvider = provider("ALT_" + UUID.randomUUID(), "VIDEO", "video.example.test");
+        jdbc.sql("UPDATE media_provider SET registry_code='hianime' WHERE id=?")
+                .param(alternativeProvider).update();
+        UUID alternative = source(ep1, "HLS", "https://video.example.test/ep1-alt/index.m3u8",
+                alternativeProvider, 1, true);
+
+        JsonNode before = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
+        assertThat(before.path("sources").get(0).path("id").asText()).isEqualTo(hls1.toString());
+        assertThat(before.path("sources").get(0).path("providerPriority").asInt()).isEqualTo(10);
+
+        mvc.perform(put("/api/admin/providers/hianime").with(editor).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"editorialPriority\":5,\"enabled\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"editorialPriority\":5,\"enabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.editorialPriority").value(5));
+        JsonNode after = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
+        assertThat(after.path("sources").get(0).path("id").asText()).isEqualTo(alternative.toString());
+
+        mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"editorialPriority\":5,\"enabled\":false}"))
+                .andExpect(status().isOk());
+        JsonNode disabled = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
+        assertThat(disabled.path("sources").findValuesAsText("id")).doesNotContain(alternative.toString());
+
+        mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"editorialPriority\":30,\"enabled\":true}"))
+                .andExpect(status().isOk());
     }
 
     @Test

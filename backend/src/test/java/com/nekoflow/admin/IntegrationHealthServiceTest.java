@@ -27,6 +27,16 @@ class IntegrationHealthServiceTest {
         SushiAnimesCatalogClient sushi = mock(SushiAnimesCatalogClient.class);
         UnofficialReadingApiClient reading = mock(UnofficialReadingApiClient.class);
         JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+        ProviderRegistryService registry = mock(ProviderRegistryService.class);
+        when(registry.healthDefinitions()).thenReturn(List.of(
+                definition("anilist", "AniList", "OFFICIAL_PUBLIC_API", "multi"),
+                definition("hianime", "HiAnime", "UNOFFICIAL_API", "multi"),
+                definition("sushi-animes", "Sushi Animes", "AUTHORIZED_PARTNERSHIP", "pt-BR"),
+                definition("mangalivre", "MangaLivre", "UNOFFICIAL_API", "pt-BR"),
+                definition("weebcentral-en", "WeebCentral", "UNOFFICIAL_API", "en"),
+                definition(UnofficialReadingApiClient.TIA, "TiaManhwa", "AUTHORIZED_UNOFFICIAL_API", "pt-BR"),
+                definition(UnofficialReadingApiClient.COMIX, "Comix", "UNOFFICIAL_API", "en"),
+                definition(UnofficialReadingApiClient.BUDDY, "ManhwaBuddy", "AUTHORIZED_UNOFFICIAL_API", "en")));
 
         when(anilist.health()).thenReturn(new AniListClient.Health("UP", 1));
         when(hianime.health()).thenReturn(1L);
@@ -41,7 +51,7 @@ class IntegrationHealthServiceTest {
                         "sem capítulos"));
 
         IntegrationHealthService service = new IntegrationHealthService(
-                anilist, hianime, mangalivre, weebcentral, sushi, reading, jdbc);
+                anilist, hianime, mangalivre, weebcentral, sushi, reading, jdbc, registry);
         List<Map<String, Object>> results = service.testAll();
 
         assertThat(results).hasSize(8);
@@ -54,5 +64,11 @@ class IntegrationHealthServiceTest {
     private static String status(List<Map<String, Object>> results, String code) {
         return results.stream().filter(item -> code.equals(item.get("code")))
                 .map(item -> (String) item.get("status")).findFirst().orElseThrow();
+    }
+
+    private static ProviderRegistryService.Definition definition(String code, String name,
+            String integration, String language) {
+        return new ProviderRegistryService.Definition(code, name, "teste", "ANIME", integration,
+                "REVIEW_REQUIRED", List.of("CATALOG"), List.of(language), 10, true, true, "/health");
     }
 }

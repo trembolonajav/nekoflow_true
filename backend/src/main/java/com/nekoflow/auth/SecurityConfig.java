@@ -62,7 +62,7 @@ public class SecurityConfig {
                                 "/api/calendar",
                                 "/actuator/health").permitAll()
                         .requestMatchers("/api/v1/me/**").authenticated()
-                        .requestMatchers("/api/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/users/**", "/api/admin/providers/**").hasRole("ADMIN")
                         .requestMatchers("/api/admin/releases/**", "/api/admin/works/**", "/api/admin/catalog/**",
                                 "/api/admin/sync/**")
                         .hasRole("EDITOR")

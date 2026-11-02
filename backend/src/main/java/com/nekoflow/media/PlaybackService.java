@@ -51,6 +51,7 @@ public class PlaybackService {
     }
 
     record SourceRow(UUID id, String type, String url, String provider, UUID providerId, String label, int priority,
+                     int providerPriority,
                      String audioLanguage, String subtitleLanguage, Integer maxHeight, boolean reportsProgress,
                      boolean embedAllowed) {
     }
@@ -157,13 +158,17 @@ public class PlaybackService {
 
     List<SourceRow> sources(UUID episodeId) {
         return jdbc.sql("""
-                SELECT id, source_type, source_url, provider, provider_id, label, priority, audio_language,
-                       language, max_height, reports_progress, embed_allowed
-                FROM episode_source
-                WHERE episode_id = ? AND enabled
-                  AND (available_from IS NULL OR available_from <= now())
-                  AND (available_until IS NULL OR available_until > now())
-                ORDER BY priority, created_at""")
+                SELECT es.id,es.source_type,es.source_url,es.provider,es.provider_id,es.label,es.priority,
+                       COALESCE(pr.editorial_priority,100),es.audio_language,es.language,es.max_height,
+                       es.reports_progress,es.embed_allowed
+                FROM episode_source es
+                LEFT JOIN media_provider mp ON mp.id=es.provider_id
+                LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
+                WHERE es.episode_id = ? AND es.enabled
+                  AND (es.available_from IS NULL OR es.available_from <= now())
+                  AND (es.available_until IS NULL OR es.available_until > now())
+                  AND (pr.code IS NULL OR pr.enabled)
+                ORDER BY COALESCE(pr.editorial_priority,100),es.priority,es.created_at""")
                 .param(episodeId)
                 .query(PlaybackService::source)
                 .list();
@@ -171,8 +176,8 @@ public class PlaybackService {
 
     private static SourceRow source(ResultSet rs, int n) throws SQLException {
         return new SourceRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
-                rs.getObject(5, UUID.class), rs.getString(6), rs.getInt(7), rs.getString(8),
-                rs.getString(9), (Integer) rs.getObject(10), rs.getBoolean(11), rs.getBoolean(12));
+                rs.getObject(5, UUID.class), rs.getString(6), rs.getInt(7), rs.getInt(8), rs.getString(9),
+                rs.getString(10), (Integer) rs.getObject(11), rs.getBoolean(12), rs.getBoolean(13));
     }
 
     /** Visão pública da fonte; null quando o provedor não autoriza mais a URL. */
@@ -204,7 +209,8 @@ public class PlaybackService {
         }
         Map<String, Object> v = map("id", s.id(), "type", s.type(),
                 "label", s.label() != null ? s.label() : s.provider(), "provider", s.provider(),
-                "priority", s.priority(), "playsInPlayer", nativeType, "capabilities", caps,
+                "priority", s.providerPriority() * 1000 + s.priority(), "providerPriority", s.providerPriority(),
+                "sourcePriority", s.priority(), "playsInPlayer", nativeType, "capabilities", caps,
                 "audioLanguages", s.audioLanguage() == null ? List.of() : List.of(s.audioLanguage()),
                 "subtitleLanguages", subtitleLanguages, "maxHeight", s.maxHeight());
         if (health != null) {
@@ -245,9 +251,17 @@ public class PlaybackService {
                        e.duration_seconds, s.id, s.title,
                        EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
                                AND es.source_type IN ('HLS','MP4','DASH','EMBED')
+                               AND (es.provider_id IS NULL OR EXISTS (
+                                   SELECT 1 FROM media_provider mp
+                                   LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
+                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)))
                                AND (es.available_from IS NULL OR es.available_from <= now())
                                AND (es.available_until IS NULL OR es.available_until > now())) AS playable,
                        EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                               AND (es.provider_id IS NULL OR EXISTS (
+                                   SELECT 1 FROM media_provider mp
+                                   LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
+                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)))
                                AND (es.available_from IS NULL OR es.available_from <= now())
                                AND (es.available_until IS NULL OR es.available_until > now())) AS available,
                        e.thumbnail_url
