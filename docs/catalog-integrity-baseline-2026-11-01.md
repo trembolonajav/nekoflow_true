@@ -2,9 +2,9 @@
 
 Relatório obtido em transação `READ ONLY` no PostgreSQL local ativo. Nenhum vínculo, obra, fonte ou progresso foi modificado. As contagens são uma fotografia: os importadores continuavam ativos durante a coleta.
 
-## Estado do banco ativo
+## Linha de base de 01/11/2026
 
-- Flyway aplicado até V33; V34–V38 permanecem pendentes de implantação controlada.
+- No momento desta coleta, o Flyway estava na V33; o banco ativo foi posteriormente migrado à V38, conforme o registro de implantação abaixo.
 - 85.608 obras: 85.585 publicadas, 1.124 de animação e 84.484 de leitura.
 - 1.956 chaves externas conflitantes, envolvendo 4.018 vínculos.
 - 399 grupos com título exato repetido, envolvendo 855 obras. Título repetido é fila de revisão, não autorização para merge.
@@ -99,6 +99,12 @@ O ensaio legado confirmou:
 
 Os testes de aceite confirmaram que fallback de servidor não troca uma versão dublada por legendada, que idioma divergente não troca a edição e que importação publicada, leitura por adaptador e link externo retornam modos distintos. A base temporária e os arquivos do contêiner foram removidos; o banco ativo continuou na V33.
 
+### Implantação controlada — V34 a V38
+
+Em 02/11/2026, depois da homologação, backend e importadores foram interrompidos para congelar escritas. O banco ativo na V33 tinha 97.780 obras, 3 usuários, 35.548 fontes de episódios e 452.233 fontes de capítulos. Foi gerado antes da alteração o backup restaurável `runtime/backups/nekoflow_pre_v34_v38_20261102_193929.dump`, com 126.989.137 bytes, 541 itens no catálogo do `pg_restore` e SHA-256 `462804BB4C6A91E3507B015F3DF08F9F81AC8B5CFD3E0DCFE2BEC22CB918A437`.
+
+O Flyway aplicou as cinco migrations em 43,8 segundos e iniciou o backend na V38 sem falhas. A validação pós-implantação confirmou 10 provedores registrados, nenhuma fonte conhecida sem `registry_code`, nenhuma janela inválida, nenhum vínculo ambíguo sem classificação, nenhuma contagem com disponível maior que total e preservação dos 3 usuários. Os smoke tests resolveram episódio no Player e capítulo no Leitor preservando versão e edição. Frontend e importadores foram então reativados e ficaram saudáveis.
+
 ## Maiores conflitos externos
 
 | Provedor | ID externo | Obras vinculadas |
@@ -122,4 +128,4 @@ Execute a consulta completa, de modo somente leitura, com:
 Get-Content -Raw tools\catalog_integrity_report.sql | docker exec -i nekoflow_true-postgres-1 psql -U nekoflow -d nekoflow
 ```
 
-Antes de qualquer correção em massa: congelar importadores, gerar novo backup, aplicar V34–V38 em homologação restaurada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.
+Antes de qualquer correção em massa futura: congelar importadores, gerar novo backup, ensaiar a mudança em uma restauração isolada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.
