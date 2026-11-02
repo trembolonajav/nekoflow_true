@@ -83,5 +83,8 @@ test("player e leitor reais não usam temporizador de reprodução nem páginas 
   const leitor = readFileSync(new URL("../src/pages/Leitor.jsx", import.meta.url), "utf8");
   const realReader = leitor.slice(leitor.indexOf("class RealLeitorLogic"));
   assert.match(realReader, /mediaApi\.manifest/);
+  assert.match(realReader, /mediaApi\.resolveChapter/);
+  assert.doesNotMatch(realReader, /chapters\/\$\{this\.chapterId\}\/source/,
+    "fallback de leitura deve preservar a edição pelo resolvedor único");
   assert.doesNotMatch(realReader, /d\.banner|d\.chars|d\.cover/, "capas e personagens nunca viram páginas");
 });

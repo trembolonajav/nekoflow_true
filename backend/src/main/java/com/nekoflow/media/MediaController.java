@@ -27,13 +27,15 @@ public class MediaController {
 
     private final PlaybackService playback;
     private final ReaderService reader;
+    private final SourceResolverService resolver;
     private final ChapterImportService imports;
     private final JdbcClient jdbc;
 
-    public MediaController(PlaybackService playback, ReaderService reader, ChapterImportService imports,
-                           JdbcClient jdbc) {
+    public MediaController(PlaybackService playback, ReaderService reader, SourceResolverService resolver,
+                           ChapterImportService imports, JdbcClient jdbc) {
         this.playback = playback;
         this.reader = reader;
+        this.resolver = resolver;
         this.imports = imports;
         this.jdbc = jdbc;
     }
@@ -51,9 +53,25 @@ public class MediaController {
         return playback.access(episodeId, sourceId);
     }
 
+    @GetMapping("/api/v1/episodes/{episodeId}/sources/resolve")
+    public Map<String, Object> resolveEpisode(@PathVariable UUID episodeId,
+            @RequestParam(required = false) String audioLanguage,
+            @RequestParam(required = false) String subtitleLanguage,
+            @RequestParam(required = false) UUID preferredSourceId,
+            @RequestParam(required = false) String preferredProvider) {
+        return resolver.episode(episodeId, audioLanguage, subtitleLanguage, preferredSourceId, preferredProvider);
+    }
+
     @GetMapping("/api/v1/chapters/{chapterId}/editions/{editionId}/manifest")
     public Map<String, Object> manifest(@PathVariable UUID chapterId, @PathVariable UUID editionId) {
         return reader.manifest(chapterId, editionId);
+    }
+
+    @GetMapping("/api/v1/chapters/{chapterId}/editions/{editionId}/sources/resolve")
+    public Map<String, Object> resolveChapter(@PathVariable UUID chapterId, @PathVariable UUID editionId,
+            @RequestParam(required = false) String language,
+            @RequestParam(required = false) String preferredProvider) {
+        return resolver.chapter(chapterId, editionId, language, preferredProvider);
     }
 
     // ---- usuário ------------------------------------------------------------------------

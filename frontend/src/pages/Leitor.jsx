@@ -2352,7 +2352,12 @@ class RealLeitorLogic extends LeitorLogic {
       man = await mediaApi.manifest(this.chapterId, this.editionId);
     } catch (error) {
       let external = null;
-      if (error?.status === 404) external = await api.get(`/api/v1/chapters/${this.chapterId}/source`).catch(() => null);
+      if (error?.status === 404) {
+        const resolution = await mediaApi.resolveChapter(this.chapterId, this.editionId).catch(() => null);
+        if (resolution?.status === "RESOLVED" && resolution?.mode === "EXTERNAL_LINK") {
+          external = { source_url: resolution.externalUrl };
+        }
+      }
       this.setState({ loadState: error?.status === 404 ? "unavailable" : "error", external });
       return;
     }

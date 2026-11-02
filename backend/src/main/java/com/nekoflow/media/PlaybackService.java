@@ -51,7 +51,7 @@ public class PlaybackService {
     }
 
     record SourceRow(UUID id, String type, String url, String provider, UUID providerId, String label, int priority,
-                     int providerPriority,
+                     int providerPriority, String providerCode,
                      String audioLanguage, String subtitleLanguage, Integer maxHeight, boolean reportsProgress,
                      boolean embedAllowed) {
     }
@@ -159,7 +159,7 @@ public class PlaybackService {
     List<SourceRow> sources(UUID episodeId) {
         return jdbc.sql("""
                 SELECT es.id,es.source_type,es.source_url,es.provider,es.provider_id,es.label,es.priority,
-                       COALESCE(pr.editorial_priority,100),es.audio_language,es.language,es.max_height,
+                       COALESCE(pr.editorial_priority,100),pr.code,es.audio_language,es.language,es.max_height,
                        es.reports_progress,es.embed_allowed
                 FROM episode_source es
                 LEFT JOIN media_provider mp ON mp.id=es.provider_id
@@ -177,7 +177,7 @@ public class PlaybackService {
     private static SourceRow source(ResultSet rs, int n) throws SQLException {
         return new SourceRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
                 rs.getObject(5, UUID.class), rs.getString(6), rs.getInt(7), rs.getInt(8), rs.getString(9),
-                rs.getString(10), (Integer) rs.getObject(11), rs.getBoolean(12), rs.getBoolean(13));
+                rs.getString(10), rs.getString(11), (Integer) rs.getObject(12), rs.getBoolean(13), rs.getBoolean(14));
     }
 
     /** Visão pública da fonte; null quando o provedor não autoriza mais a URL. */
@@ -209,6 +209,7 @@ public class PlaybackService {
         }
         Map<String, Object> v = map("id", s.id(), "type", s.type(),
                 "label", s.label() != null ? s.label() : s.provider(), "provider", s.provider(),
+                "providerCode", s.providerCode(),
                 "priority", s.providerPriority() * 1000 + s.priority(), "providerPriority", s.providerPriority(),
                 "sourcePriority", s.priority(), "playsInPlayer", nativeType, "capabilities", caps,
                 "audioLanguages", s.audioLanguage() == null ? List.of() : List.of(s.audioLanguage()),

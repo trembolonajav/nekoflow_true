@@ -181,6 +181,70 @@ class MediaIntegrationTest {
     }
 
     @Test
+    void sourceResolverPreservesEpisodeVersionAndChapterEdition() throws Exception {
+        jdbc.sql("UPDATE episode_source SET audio_language='ja',language='pt-BR' WHERE id=?")
+                .param(hls1).update();
+        UUID dubbed = source(ep1, "MP4", "https://video.example.test/ep1-dub.mp4", videoProvider, 5, true);
+        jdbc.sql("UPDATE episode_source SET audio_language='pt-BR',language=NULL WHERE id=?")
+                .param(dubbed).update();
+
+        mvc.perform(get("/api/v1/episodes/" + ep1 + "/sources/resolve")
+                        .param("audioLanguage", "pt_BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.mode").value("INTERNAL_PLAYER"))
+                .andExpect(jsonPath("$.source.id").value(dubbed.toString()))
+                .andExpect(jsonPath("$.version.audioLanguage").value("pt-BR"))
+                .andExpect(jsonPath("$.preservedVersion").value(true));
+
+        jdbc.sql("UPDATE episode_source SET enabled=false WHERE id=?").param(dubbed).update();
+        mvc.perform(get("/api/v1/episodes/" + ep1 + "/sources/resolve")
+                        .param("audioLanguage", "pt-BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.reason").value("NO_SOURCE_FOR_VERSION"));
+        mvc.perform(get("/api/v1/episodes/" + ep1 + "/sources/resolve")
+                        .param("subtitleLanguage", "pt-BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source.id").value(hls1.toString()));
+
+        providerImport(ch1, "PUBLISHED", 2);
+        mvc.perform(get("/api/v1/chapters/" + ch1 + "/editions/" + edition + "/sources/resolve")
+                        .param("language", "pt-BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("INTERNAL_READER"))
+                .andExpect(jsonPath("$.origin").value("PUBLISHED_IMPORT"))
+                .andExpect(jsonPath("$.preservedEdition").value(true));
+
+        jdbc.sql("""
+                INSERT INTO chapter_source(chapter_id,source_type,source_url,provider,language,provenance)
+                VALUES (?,'EXTERNAL_LINK','https://mangalivre.example/capitulo/teste-2',
+                        'Manga Livre','pt-BR','teste')
+                """).param(ch2).update();
+        mvc.perform(get("/api/v1/chapters/" + ch2 + "/editions/" + edition + "/sources/resolve")
+                        .param("language", "pt-BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("INTERNAL_READER"))
+                .andExpect(jsonPath("$.origin").value("PROVIDER_READER"))
+                .andExpect(jsonPath("$.source.providerCode").value("mangalivre"));
+
+        jdbc.sql("""
+                INSERT INTO chapter_source(chapter_id,source_type,source_url,provider,language,provenance)
+                VALUES (?,'EXTERNAL_LINK','https://external.example.test/chapter-3','Outro Site','pt-BR','teste')
+                """).param(ch3).update();
+        mvc.perform(get("/api/v1/chapters/" + ch3 + "/editions/" + edition + "/sources/resolve")
+                        .param("language", "pt-BR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTERNAL_LINK"))
+                .andExpect(jsonPath("$.externalUrl").value("https://external.example.test/chapter-3"));
+        mvc.perform(get("/api/v1/chapters/" + ch3 + "/editions/" + edition + "/sources/resolve")
+                        .param("language", "en"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.reason").value("EDITION_LANGUAGE_MISMATCH"));
+    }
+
+    @Test
     void unauthorizedHostDisabledProviderAndClosedWindowAreNeverDelivered() throws Exception {
         UUID rogue = source(ep2, "HLS", "https://evil.example.test/x.m3u8", videoProvider, 1, true);
         UUID insecure = source(ep2, "MP4", "http://video.example.test/x.mp4", videoProvider, 2, true);

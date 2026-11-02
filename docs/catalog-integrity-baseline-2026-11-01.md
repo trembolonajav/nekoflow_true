@@ -4,7 +4,7 @@ Relatório obtido em transação `READ ONLY` no PostgreSQL local ativo. Nenhum v
 
 ## Estado do banco ativo
 
-- Flyway aplicado até V33; V34–V37 permanecem pendentes de implantação controlada.
+- Flyway aplicado até V33; V34–V38 permanecem pendentes de implantação controlada.
 - 85.608 obras: 85.585 publicadas, 1.124 de animação e 84.484 de leitura.
 - 1.956 chaves externas conflitantes, envolvendo 4.018 vínculos.
 - 399 grupos com título exato repetido, envolvendo 855 obras. Título repetido é fila de revisão, não autorização para merge.
@@ -83,6 +83,22 @@ Em 02/11/2026, a V37 foi validada primeiro em PostgreSQL vazio e depois sobre um
 
 O teste de integração alterou a preferência entre FIB e HiAnime somente no registro e confirmou a inversão da primeira fonte retornada. A base temporária e os arquivos copiados para o contêiner foram removidos após a validação. O banco ativo permaneceu na V33.
 
+### PR-05 — resolvedor único de fontes
+
+Em 02/11/2026, a V38 foi aplicada em PostgreSQL vazio e sobre uma nova restauração isolada do backup legado. O contrato passou a resolver episódios por versão de áudio/legenda e capítulos por edição e idioma, considerando prioridade editorial, janela de disponibilidade, preferência e saúde.
+
+O ensaio legado confirmou:
+
+- 452.161 fontes de capítulos processadas e vinculadas ao registro central;
+- nenhuma fonte conhecida ficou sem `registry_code`;
+- 272.530 fontes ManhwaBuddy, 115.098 WeebCentral, 61.992 MangaLivre e 2.541 TiaManhwa classificadas;
+- nenhum `source_type` foi reescrito: as 452.161 referências permaneceram `EXTERNAL_LINK` no armazenamento;
+- a capacidade `INTERNAL_READER` identifica separadamente os adaptadores capazes de produzir manifesto interno;
+- zero janelas de disponibilidade inválidas;
+- 80.892 obras e 3 usuários preservados.
+
+Os testes de aceite confirmaram que fallback de servidor não troca uma versão dublada por legendada, que idioma divergente não troca a edição e que importação publicada, leitura por adaptador e link externo retornam modos distintos. A base temporária e os arquivos do contêiner foram removidos; o banco ativo continuou na V33.
+
 ## Maiores conflitos externos
 
 | Provedor | ID externo | Obras vinculadas |
@@ -106,4 +122,4 @@ Execute a consulta completa, de modo somente leitura, com:
 Get-Content -Raw tools\catalog_integrity_report.sql | docker exec -i nekoflow_true-postgres-1 psql -U nekoflow -d nekoflow
 ```
 
-Antes de qualquer correção em massa: congelar importadores, gerar novo backup, aplicar V34–V37 em homologação restaurada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.
+Antes de qualquer correção em massa: congelar importadores, gerar novo backup, aplicar V34–V38 em homologação restaurada e tratar cada conflito pela fila editorial. Nenhum dos números acima deve produzir merge automático.
