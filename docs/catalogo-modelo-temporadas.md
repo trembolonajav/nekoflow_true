@@ -211,6 +211,21 @@ Reversão de qualquer fusão: usar o `merged_unit` (antigo→novo) e o `plan`
 gravado em `work_merge`. Antes do passo 4, vale escrever o "desfazer fusão",
 que hoje não existe como operação.
 
+## 5.1 Andamento
+
+- **Passo 1 feito (V41, 23/11/2026):** colunas `external_identifier.season_id`,
+  `episode.absolute_number`, `season.kind/first_absolute/last_absolute`, a view
+  `episode_canonical_conflict` e a função `nk_backfill_absolute_numbers()`. Não
+  há trava de unicidade ainda.
+- **Passo 2 feito para o caso inequívoco:** 18.422 de 24.193 episódios têm
+  número absoluto.
+  - Ficaram nulas 299 temporadas (5.771 episódios) que recomeçam em 1 e
+    precisam de mapeamento. Exemplo: Black Clover T2.
+  - Conflitos detectados pela view: One Piece com 1.119 números repetidos,
+    **Hunter×Hunter com 30** (caso novo) e Hotel Inhumans com 2.
+- **Decisão para o One Piece:** arcos como filtro (`kind='ARC'`), não como
+  temporadas com episódios.
+
 ## 6. O que fica para decidir (decisão sua)
 
 - One Piece com **arcos** (Alabasta, Water 7...) ou com as "temporadas" do
