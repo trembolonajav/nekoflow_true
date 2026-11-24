@@ -31,6 +31,7 @@ public class HiAnimeSyncService {
     private final ObjectMapper mapper;
     private final HiAnimeApiClient api;
     private final HiAnimeSyncImporter importer;
+    private final CanonicalEpisodeResolver episodes;
     private final boolean enabled;
     private final int recentPages;
     private final int fullScanBatch;
@@ -43,7 +44,7 @@ public class HiAnimeSyncService {
     });
 
     public HiAnimeSyncService(JdbcClient jdbc, ObjectMapper mapper, HiAnimeApiClient api,
-                              HiAnimeSyncImporter importer,
+                              HiAnimeSyncImporter importer, CanonicalEpisodeResolver episodes,
                               @Value("${nekoflow.hianime.enabled:true}") boolean enabled,
                               @Value("${nekoflow.hianime.recent-pages:2}") int recentPages,
                               @Value("${nekoflow.hianime.full-scan-batch:50}") int fullScanBatch,
@@ -52,6 +53,7 @@ public class HiAnimeSyncService {
         this.mapper = mapper;
         this.api = api;
         this.importer = importer;
+        this.episodes = episodes;
         this.enabled = enabled;
         this.recentPages = Math.max(1, Math.min(recentPages, 5));
         this.fullScanBatch = Math.max(1, Math.min(fullScanBatch, 200));
@@ -199,8 +201,11 @@ public class HiAnimeSyncService {
                 .params(watch.workId(), anime.id(), episode.id()).query(String.class).optional().orElse(null);
         if ("PUBLISHED".equals(previousStatus) || "IGNORED".equals(previousStatus)) return;
 
+        BigDecimal number = BigDecimal.valueOf(episode.number());
         UUID existing = jdbc.sql("SELECT id FROM episode WHERE season_id=? AND sort_position=?")
-                .params(watch.seasonId(), BigDecimal.valueOf(episode.number())).query(UUID.class).optional().orElse(null);
+                .params(watch.seasonId(), number).query(UUID.class).optional().orElse(null);
+        if (existing == null && episodes.absoluteSeason(watch.seasonId()))
+            existing = episodes.byAbsolute(watch.workId(), number).orElse(null);
         if (existing != null) {
             boolean hasSource = jdbc.sql("SELECT EXISTS(SELECT 1 FROM episode_source WHERE episode_id=? AND enabled)")
                     .param(existing).query(Boolean.class).single();

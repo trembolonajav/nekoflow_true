@@ -26,13 +26,16 @@ public class HiAnimeSyncImporter {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
     private final ReleaseService releases;
+    private final CanonicalEpisodeResolver episodes;
     private final String origin;
 
     public HiAnimeSyncImporter(JdbcClient jdbc, ObjectMapper mapper, ReleaseService releases,
+                               CanonicalEpisodeResolver episodes,
                                @Value("${nekoflow.hianime.origin:https://hianime.fm}") String origin) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.releases = releases;
+        this.episodes = episodes;
         this.origin = origin.replaceAll("/+$", "");
     }
 
@@ -83,21 +86,33 @@ public class HiAnimeSyncImporter {
 
         UUID episodeId = jdbc.sql("SELECT episode_id FROM hianime_episode_binding WHERE external_anime_id=? AND external_episode_id=?")
                 .params(c.animeId(), c.episodeId()).query(UUID.class).optional().orElse(null);
+        // Temporada em numeração contínua: o mesmo episódio pode já existir em outra
+        // temporada da série (cópias antigas de provedor). Nunca cria uma segunda cópia.
+        boolean absolute = episodes.absoluteSeason(c.seasonId());
         if (episodeId == null) {
             episodeId = jdbc.sql("SELECT id FROM episode WHERE season_id=? AND sort_position=?")
-                    .params(c.seasonId(), c.number()).query(UUID.class).optional()
-                    .orElseGet(() -> UUID.nameUUIDFromBytes(("nekoflow:hianime:live:" + c.animeId() + ":" + c.episodeId())
-                            .getBytes(StandardCharsets.UTF_8)));
+                    .params(c.seasonId(), c.number()).query(UUID.class).optional().orElse(null);
         }
-        String display = display(c.number());
-        jdbc.sql("""
-                INSERT INTO episode(id,season_id,title,display_number,sort_position,availability,source_page_url)
-                VALUES (?,?,?,?,?,'STREAM',?)
-                ON CONFLICT (id) DO UPDATE SET title=COALESCE(NULLIF(EXCLUDED.title,''),episode.title),
-                    display_number=EXCLUDED.display_number,sort_position=EXCLUDED.sort_position,
-                    availability='STREAM',source_page_url=EXCLUDED.source_page_url""")
-                .params(episodeId, c.seasonId(), limited(c.title(), 200), display, c.number(),
-                        origin + "/watch/" + c.animeId() + "?ep=" + c.episodeId()).update();
+        if (episodeId == null && absolute) episodeId = episodes.byAbsolute(c.workId(), c.number()).orElse(null);
+        String sourcePage = origin + "/watch/" + c.animeId() + "?ep=" + c.episodeId();
+        if (episodeId != null) {
+            // Episódio canônico existente: só a disponibilidade muda; temporada e número são do NekoFlow.
+            jdbc.sql("""
+                    UPDATE episode SET title=COALESCE(title,?),availability='STREAM',
+                      source_page_url=COALESCE(source_page_url,?) WHERE id=?""")
+                    .params(limited(c.title(), 200), sourcePage, episodeId).update();
+        } else {
+            episodeId = UUID.nameUUIDFromBytes(("nekoflow:hianime:live:" + c.animeId() + ":" + c.episodeId())
+                    .getBytes(StandardCharsets.UTF_8));
+            jdbc.sql("""
+                    INSERT INTO episode(id,season_id,title,display_number,sort_position,availability,source_page_url,
+                                        absolute_number)
+                    VALUES (?,?,?,?,?,'STREAM',?,?)
+                    ON CONFLICT (id) DO UPDATE SET title=COALESCE(NULLIF(EXCLUDED.title,''),episode.title),
+                        availability='STREAM',source_page_url=EXCLUDED.source_page_url""")
+                    .params(episodeId, c.seasonId(), limited(c.title(), 200), display(c.number()), c.number(),
+                            sourcePage, absolute ? c.number() : null).update();
+        }
         for (int i = 0; i < sources.size(); i++) {
             Source source = sources.get(i);
             boolean dub = "dub".equalsIgnoreCase(source.type());

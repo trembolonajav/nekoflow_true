@@ -39,6 +39,7 @@ public class SushiAnimesArchiveSyncService {
     private final JdbcClient jdbc;
     private final TransactionTemplate transactions;
     private final PublicationPolicyService publicationPolicy;
+    private final CanonicalEpisodeResolver episodes;
     private final AtomicBoolean running = new AtomicBoolean();
     private final ExecutorService coordinator = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "sushi-animes-archive-sync");
@@ -49,11 +50,13 @@ public class SushiAnimesArchiveSyncService {
 
     public SushiAnimesArchiveSyncService(SushiAnimesCatalogClient api, JdbcClient jdbc,
                                          TransactionTemplate transactions,
-                                         PublicationPolicyService publicationPolicy) {
+                                         PublicationPolicyService publicationPolicy,
+                                         CanonicalEpisodeResolver episodes) {
         this.api = api;
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.publicationPolicy = publicationPolicy;
+        this.episodes = episodes;
     }
 
     public synchronized Map<String, Object> start(long actorId, boolean refresh) {
@@ -230,35 +233,61 @@ public class SushiAnimesArchiveSyncService {
             metadata.put(episode.url(), episode);
         int episodeCount = 0;
         int sourceCount = 0;
+        // Primeiro número de cada temporada do Sushi: diz se ela conta do 1 ou continua a série.
+        Map<Integer, BigDecimal> firstOfSeason = new HashMap<>();
+        for (SushiAnimesCatalogClient.EpisodeRef source : sitemapEpisodes)
+            firstOfSeason.merge(source.season(), decimal(source.number()), BigDecimal::min);
+        Integer duration = detail == null || detail.durationMinutes() == null ? null : detail.durationMinutes() * 60;
         for (SushiAnimesCatalogClient.EpisodeRef source : sitemapEpisodes) {
             SushiAnimesCatalogClient.EpisodeMetadata episodeMetadata = metadata.get(source.url());
-            UUID seasonId = jdbc.sql("""
-                    INSERT INTO season(work_id,title,display_number,sort_position,visibility)
-                    VALUES (?,?,?,?, 'PUBLISHED')
-                    ON CONFLICT(work_id,sort_position) DO UPDATE SET visibility='PUBLISHED'
-                    RETURNING id
-                    """).params(workId, "Temporada " + source.season(), String.valueOf(source.season()),
-                            BigDecimal.valueOf(source.season())).query(UUID.class).single();
             BigDecimal position = decimal(source.number());
             String display = limit(source.number(), 30);
             String episodeTitle = episodeMetadata == null || episodeMetadata.title() == null
                     ? "Episódio " + source.number() : episodeMetadata.title();
-            UUID episodeId = jdbc.sql("""
-                    INSERT INTO episode(season_id,title,display_number,sort_position,duration_seconds,
-                                        availability,thumbnail_url,source_page_url)
-                    VALUES (?,?,?,?,?,'STREAM',?,?)
-                    ON CONFLICT(season_id,sort_position) DO UPDATE SET
-                      title=CASE WHEN episode.title IS NULL OR episode.title LIKE 'Episódio %' THEN EXCLUDED.title ELSE episode.title END,
-                      display_number=EXCLUDED.display_number,
-                      duration_seconds=COALESCE(episode.duration_seconds,EXCLUDED.duration_seconds),
-                      thumbnail_url=COALESCE(episode.thumbnail_url,EXCLUDED.thumbnail_url),
-                      source_page_url=EXCLUDED.source_page_url,
-                      availability='STREAM'
-                    RETURNING id
-                    """).params(seasonId, limit(episodeTitle, 200), display, position,
-                            detail == null || detail.durationMinutes() == null ? null : detail.durationMinutes() * 60,
-                            episodeMetadata == null ? null : episodeMetadata.thumbnailUrl(), source.url())
-                    .query(UUID.class).single();
+            String thumbnail = episodeMetadata == null ? null : episodeMetadata.thumbnailUrl();
+            boolean absolute = CanonicalEpisodeResolver.wholeNumber(position)
+                    && CanonicalEpisodeResolver.numbering(source.season(), firstOfSeason.get(source.season()))
+                            == CanonicalEpisodeResolver.Numbering.ABSOLUTE;
+            // Numeração contínua: o episódio canônico da série pode estar em outra temporada
+            // (One Piece "Temporada 4" ep 100 = ep 100 da temporada única). Só acrescenta a fonte.
+            UUID episodeId = absolute ? episodes.byAbsolute(workId, position).orElse(null) : null;
+            if (episodeId != null) {
+                jdbc.sql("""
+                        UPDATE episode SET
+                          title=CASE WHEN title IS NULL OR title ~* '^(epis[oó]dio|episode|t[0-9]+ ep)\\s*[0-9]'
+                                     THEN ? ELSE title END,
+                          duration_seconds=COALESCE(duration_seconds,?),thumbnail_url=COALESCE(thumbnail_url,?),
+                          source_page_url=COALESCE(source_page_url,?),availability='STREAM'
+                        WHERE id=?""")
+                        .params(limit(episodeTitle, 200), duration, thumbnail, source.url(), episodeId).update();
+            } else {
+                UUID seasonId = absolute ? episodes.seasonForAbsolute(workId, position).orElse(null) : null;
+                if (seasonId == null) {
+                    seasonId = jdbc.sql("""
+                            INSERT INTO season(work_id,title,display_number,sort_position,visibility)
+                            VALUES (?,?,?,?, 'PUBLISHED')
+                            ON CONFLICT(work_id,sort_position) DO UPDATE SET visibility='PUBLISHED'
+                            RETURNING id
+                            """).params(workId, "Temporada " + source.season(), String.valueOf(source.season()),
+                                    BigDecimal.valueOf(source.season())).query(UUID.class).single();
+                }
+                episodeId = jdbc.sql("""
+                        INSERT INTO episode(season_id,title,display_number,sort_position,duration_seconds,
+                                            availability,thumbnail_url,source_page_url,absolute_number)
+                        VALUES (?,?,?,?,?,'STREAM',?,?,?)
+                        ON CONFLICT(season_id,sort_position) DO UPDATE SET
+                          title=CASE WHEN episode.title IS NULL OR episode.title LIKE 'Episódio %' THEN EXCLUDED.title ELSE episode.title END,
+                          display_number=EXCLUDED.display_number,
+                          duration_seconds=COALESCE(episode.duration_seconds,EXCLUDED.duration_seconds),
+                          thumbnail_url=COALESCE(episode.thumbnail_url,EXCLUDED.thumbnail_url),
+                          source_page_url=EXCLUDED.source_page_url,
+                          absolute_number=COALESCE(episode.absolute_number,EXCLUDED.absolute_number),
+                          availability='STREAM'
+                        RETURNING id
+                        """).params(seasonId, limit(episodeTitle, 200), display, position, duration, thumbnail,
+                                source.url(), absolute ? position : null)
+                        .query(UUID.class).single();
+            }
             boolean alternate = jdbc.sql("SELECT EXISTS(SELECT 1 FROM episode_source WHERE episode_id=? AND enabled AND provider<>?)")
                     .params(episodeId, PROVIDER_NAME).query(Boolean.class).single();
             Audio audio = audio(detail, ref.slug());
@@ -317,10 +346,12 @@ public class SushiAnimesArchiveSyncService {
                   AND lower(fib_work.title)=lower(sushi_work.title)
                   AND EXISTS (SELECT 1 FROM external_identifier fib_id
                               WHERE fib_id.work_id=fib_work.id AND fib_id.provider='FIBANIME')
-                JOIN season fib_season ON fib_season.work_id=fib_work.id
-                  AND fib_season.display_number=sushi_season.display_number
+                JOIN season fib_season ON fib_season.work_id=fib_work.id AND fib_season.kind='SEASON'
                 JOIN episode target_episode ON target_episode.season_id=fib_season.id
-                  AND target_episode.sort_position=sushi_episode.sort_position
+                  AND CASE WHEN sushi_episode.absolute_number IS NOT NULL AND target_episode.absolute_number IS NOT NULL
+                           THEN target_episode.absolute_number=sushi_episode.absolute_number
+                           ELSE fib_season.display_number=sushi_season.display_number
+                                AND target_episode.sort_position=sushi_episode.sort_position END
                 WHERE sushi_work.id=?
                 ON CONFLICT(episode_id,source_type,source_url) DO UPDATE SET
                   enabled=TRUE,provider_id=EXCLUDED.provider_id,label=EXCLUDED.label,
