@@ -295,7 +295,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("csv")
     parser.add_argument("--api-base", default="http://localhost:5000")
-    parser.add_argument("--origin", default="https://hianime.at")
+    parser.add_argument("--origin", default="https://hianime.fm")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--search-workers", type=int,

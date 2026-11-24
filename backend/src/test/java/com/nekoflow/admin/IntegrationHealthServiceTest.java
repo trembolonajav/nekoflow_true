@@ -56,9 +56,19 @@ class IntegrationHealthServiceTest {
 
         assertThat(results).hasSize(8);
         assertThat(status(results, UnofficialReadingApiClient.TIA)).isEqualTo("UNAVAILABLE");
-        assertThat(status(results, UnofficialReadingApiClient.COMIX)).isEqualTo("HEALTHY");
+        // A API responde, mas sem importação integral registrada a integração não é saudável.
+        assertThat(status(results, UnofficialReadingApiClient.COMIX)).isEqualTo("DEGRADED");
+        assertThat(results).filteredOn(item -> UnofficialReadingApiClient.COMIX.equals(item.get("code")))
+                .extracting(item -> (String) item.get("message"))
+                .singleElement().asString().contains("nunca houve importação");
         assertThat(status(results, UnofficialReadingApiClient.BUDDY)).isEqualTo("DEGRADED");
-        assertThat(results).filteredOn(item -> Boolean.TRUE.equals(item.get("ok"))).hasSize(6);
+        // Sem importação integral registrada, quem depende de carga integral fica DEGRADED
+        // mesmo com a API respondendo; AniList e HiAnime usam outras métricas.
+        for (String code : List.of("sushi-animes", "mangalivre", "weebcentral-en")) {
+            assertThat(status(results, code)).isEqualTo("DEGRADED");
+        }
+        assertThat(results).filteredOn(item -> Boolean.TRUE.equals(item.get("ok")))
+                .extracting(item -> (String) item.get("code")).containsExactlyInAnyOrder("anilist", "hianime");
     }
 
     private static String status(List<Map<String, Object>> results, String code) {

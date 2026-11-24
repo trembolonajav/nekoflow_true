@@ -36,12 +36,15 @@ public class HiAnimeApiClient {
     private final Duration timeout;
 
     public HiAnimeApiClient(ObjectMapper mapper,
-                            @Value("${nekoflow.hianime.origin:https://hianime.at}") String origin,
+                            @Value("${nekoflow.hianime.origin:https://hianime.fm}") String origin,
                             @Value("${nekoflow.hianime.request-timeout-seconds:20}") long timeoutSeconds) {
         this.mapper = mapper;
         this.origin = origin.replaceAll("/+$", "");
         this.timeout = Duration.ofSeconds(timeoutSeconds);
-        this.http = HttpClient.newBuilder().connectTimeout(this.timeout).build();
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(this.timeout)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
     }
 
     public List<RecentAnime> recentlyUpdated(int page) throws Exception {
@@ -76,9 +79,21 @@ public class HiAnimeApiClient {
                 .timeout(timeout).header("Accept", "text/html,application/json")
                 .header("User-Agent", "Mozilla/5.0 (compatible; NekoFlow-Catalog-Sync/1.0)")
                 .header("Referer", referer).header("X-Requested-With", "XMLHttpRequest").GET().build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) throw new IllegalStateException("HiAnime respondeu HTTP " + response.statusCode());
-        return response.body();
+        for (int attempt = 0; attempt < 4; attempt++) {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 200) return response.body();
+            if (response.statusCode() != 429 || attempt == 3) {
+                throw new IllegalStateException("HiAnime respondeu HTTP " + response.statusCode());
+            }
+            long retrySeconds = response.headers().firstValue("Retry-After")
+                    .map(value -> {
+                        try { return Long.parseLong(value); } catch (NumberFormatException ignored) { return 0L; }
+                    }).orElse(0L);
+            long waitMillis = retrySeconds > 0 ? Math.min(retrySeconds, 30) * 1000L
+                    : Math.min(2_000L << attempt, 30_000L);
+            Thread.sleep(waitMillis);
+        }
+        throw new IllegalStateException("HiAnime excedeu o limite de requisições.");
     }
 
     static List<RecentAnime> parseRecent(String html) {

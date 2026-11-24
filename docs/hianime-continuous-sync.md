@@ -18,7 +18,7 @@ Configuração principal:
 | Variável | Padrão | Finalidade |
 |---|---:|---|
 | `HIANIME_SYNC_ENABLED` | `true` | liga o worker e a execução manual |
-| `HIANIME_ORIGIN` | `https://hianime.at` | origem externa consultada pelo backend |
+| `HIANIME_ORIGIN` | `https://hianime.fm` | origem externa consultada pelo backend; redirecionamentos HTTP são seguidos automaticamente |
 | `HIANIME_SYNC_INTERVAL_MS` | `900000` | intervalo de 15 minutos |
 | `HIANIME_SYNC_INITIAL_DELAY_MS` | `90000` | espera inicial após subir o backend |
 | `HIANIME_SYNC_RECENT_PAGES` | `2` | páginas de atualizações consultadas |

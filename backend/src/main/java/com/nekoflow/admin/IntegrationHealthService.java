@@ -6,12 +6,15 @@ import com.nekoflow.catalog.MangaLivreApiClient;
 import com.nekoflow.catalog.SushiAnimesCatalogClient;
 import com.nekoflow.catalog.UnofficialReadingApiClient;
 import com.nekoflow.catalog.WeebCentralApiClient;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -86,7 +89,7 @@ public class IntegrationHealthService {
         long started = System.nanoTime();
         Result result;
         try {
-            Check check = check(code);
+            Check check = operational(code, check(code));
             result = new Result(code, check.status(), Duration.ofNanos(System.nanoTime() - started).toMillis(),
                     check.levelsPassed(), check.message(), Instant.now());
         } catch (Exception error) {
@@ -127,6 +130,84 @@ public class IntegrationHealthService {
 
     private static Check healthy() { return new Check("HEALTHY", 1, "Resposta válida"); }
 
+    /** Combina conectividade com a saúde real da última ingestão. */
+    private Check operational(String code, Check upstream) {
+        if (!"HEALTHY".equals(upstream.status())) return upstream;
+        try {
+            if ("anilist".equals(code)) {
+                Map<String, Object> row = jdbc.sql("""
+                        SELECT count(*) total,
+                               count(*) FILTER (WHERE s.fetched_at>=now()-interval '7 days') fresh
+                        FROM work w JOIN work_anilist_snapshot s ON s.work_id=w.id
+                        WHERE w.media_family='ANIMATION' AND w.merged_into_id IS NULL""")
+                        .query((rs, n) -> Map.<String, Object>of("total", rs.getLong(1), "fresh", rs.getLong(2)))
+                        .single();
+                long total = ((Number) row.get("total")).longValue();
+                long fresh = ((Number) row.get("fresh")).longValue();
+                if (total > 0 && fresh * 100 < total * 80) {
+                    return new Check("DEGRADED", 2,
+                            "API respondeu, mas só " + fresh + " de " + total + " fichas de anime estão atualizadas.");
+                }
+                return new Check("HEALTHY", 3, "API e metadados de anime atualizados (" + fresh + "/" + total + ").");
+            }
+            if ("hianime".equals(code)) {
+                Map<String, Object> row = jdbc.sql("""
+                        SELECT count(*) total,
+                               count(*) FILTER (WHERE last_success_at IS NULL) pending,
+                               count(*) FILTER (WHERE last_error IS NOT NULL) errors
+                        FROM hianime_sync_work WHERE enabled""")
+                        .query((rs, n) -> Map.<String, Object>of("total", rs.getLong(1),
+                                "pending", rs.getLong(2), "errors", rs.getLong(3))).single();
+                long total = ((Number) row.get("total")).longValue();
+                long pending = ((Number) row.get("pending")).longValue();
+                long errors = ((Number) row.get("errors")).longValue();
+                String last = jdbc.sql("SELECT status FROM hianime_sync_run ORDER BY created_at DESC LIMIT 1")
+                        .query(String.class).optional().orElse("UNKNOWN");
+                if (Set.of("PARTIAL", "FAILED").contains(last) || errors > 0 || (total > 0 && pending * 5 > total)) {
+                    return new Check("DEGRADED", 2, "API respondeu; monitoradas " + total
+                            + ", ainda sem sucesso " + pending + ", com erro " + errors + ". Último ciclo: " + last + ".");
+                }
+                return new Check("HEALTHY", 4, "API, catálogo, episódios e sincronização responderam corretamente.");
+            }
+            String source = switch (code) {
+                case "sushi-animes" -> "SUSHI_ANIMES_ARCHIVE";
+                case "mangalivre" -> "MANGA_LIVRE_ARCHIVE";
+                case "weebcentral-en" -> "WEEBCENTRAL_EN_ARCHIVE";
+                case UnofficialReadingApiClient.TIA -> "TIAMANHWA_PTBR_ARCHIVE";
+                case UnofficialReadingApiClient.COMIX -> "COMIX_EN_ARCHIVE";
+                case UnofficialReadingApiClient.BUDDY -> "MANHWABUDDY_EN_ARCHIVE";
+                default -> null;
+            };
+            if (source == null) return upstream;
+            Map<String, Object> last = jdbc.sql("""
+                    SELECT status,finished_at,created_count,updated_count,rejected_count
+                    FROM catalog_import_run WHERE source=? ORDER BY started_at DESC LIMIT 1""")
+                    .param(source).query((rs, n) -> {
+                        Map<String, Object> value = new LinkedHashMap<>();
+                        value.put("status", rs.getString(1));
+                        value.put("finished", rs.getObject(2, OffsetDateTime.class));
+                        value.put("created", rs.getInt(3));
+                        value.put("updated", rs.getInt(4));
+                        value.put("rejected", rs.getInt(5));
+                        return value;
+                    }).optional().orElse(null);
+            if (last == null) return new Check("DEGRADED", upstream.levelsPassed(),
+                    "API respondeu, mas nunca houve importação integral registrada.");
+            OffsetDateTime finished = (OffsetDateTime) last.get("finished");
+            long maxAgeHours = "sushi-animes".equals(code) ? 48 : 24 * 7;
+            boolean stale = finished == null || finished.isBefore(OffsetDateTime.now().minusHours(maxAgeHours));
+            if (!"COMPLETED".equals(last.get("status")) || stale) {
+                return new Check("DEGRADED", Math.max(2, upstream.levelsPassed()),
+                        "API respondeu, mas a última importação está " + last.get("status")
+                                + (stale ? " e desatualizada" : "") + ".");
+            }
+            return new Check("HEALTHY", Math.max(4, upstream.levelsPassed()),
+                    "API e importação integral responderam corretamente.");
+        } catch (RuntimeException unavailableMetrics) {
+            return upstream;
+        }
+    }
+
     public List<Map<String,Object>> history(String code) {
         registry.healthDefinitions().stream().filter(value -> value.code().equals(code)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Integração inexistente."));
@@ -147,7 +228,7 @@ public class IntegrationHealthService {
                 INSERT INTO provider_health_check(provider_code,status,latency_ms,levels_passed,message,checked_at)
                 VALUES (?,?,?,?,?,?)
                 """).params(result.code(),result.status(),result.latencyMs(),result.levelsPassed(),
-                        result.message(),result.checkedAt()).update();
+                        result.message(),Timestamp.from(result.checkedAt())).update();
     }
 
     private Result latest(String code) {

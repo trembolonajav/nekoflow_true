@@ -29,7 +29,7 @@ public class HiAnimeSyncImporter {
     private final String origin;
 
     public HiAnimeSyncImporter(JdbcClient jdbc, ObjectMapper mapper, ReleaseService releases,
-                               @Value("${nekoflow.hianime.origin:https://hianime.at}") String origin) {
+                               @Value("${nekoflow.hianime.origin:https://hianime.fm}") String origin) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.releases = releases;

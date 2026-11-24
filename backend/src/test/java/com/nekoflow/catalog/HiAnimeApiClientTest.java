@@ -10,10 +10,10 @@ class HiAnimeApiClientTest {
     @Test
     void parsesCurrentRecentlyUpdatedPageWithoutDuplicates() {
         var html = """
-                <a class="dynamic-name" href="https://hianime.at/black-clover-1" title="Black Clover">Black Clover</a>
-                <a class="dynamic-name" href="https://hianime.at/black-clover-1" title="Black Clover">Black Clover</a>
-                <a class="dynamic-name" href="https://hianime.at/one-piece-12" title="One Piece">One Piece</a>
-                <a class="dynamic-name" href="https://hianime.at/not-an-anime" title="Inválido">Inválido</a>
+                <a class="dynamic-name" href="https://hianime.fm/black-clover-1" title="Black Clover">Black Clover</a>
+                <a class="dynamic-name" href="https://hianime.fm/black-clover-1" title="Black Clover">Black Clover</a>
+                <a class="dynamic-name" href="https://hianime.fm/one-piece-12" title="One Piece">One Piece</a>
+                <a class="dynamic-name" href="https://hianime.fm/not-an-anime" title="Inválido">Inválido</a>
                 """;
         assertThat(HiAnimeApiClient.parseRecent(html))
                 .extracting(HiAnimeApiClient.RecentAnime::id)

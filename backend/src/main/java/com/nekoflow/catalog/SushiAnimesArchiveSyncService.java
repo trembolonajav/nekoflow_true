@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -67,6 +68,15 @@ public class SushiAnimesArchiveSyncService {
                 .params(runId, SOURCE_NAME).update();
         CompletableFuture.runAsync(() -> synchronize(runId, actorId, refresh), coordinator);
         return status();
+    }
+
+    /** Mantém o catálogo autorizado atualizado sem depender do botão administrativo. */
+    @Scheduled(initialDelayString = "${nekoflow.sushi-animes.sync-initial-delay-ms:180000}",
+            fixedDelayString = "${nekoflow.sushi-animes.sync-interval-ms:21600000}")
+    void scheduledRefresh() {
+        Long actorId = jdbc.sql("SELECT id FROM app_user WHERE role='ADMIN' AND status='ACTIVE' ORDER BY id LIMIT 1")
+                .query(Long.class).optional().orElse(null);
+        if (actorId != null) start(actorId, true);
     }
 
     public synchronized Map<String, Object> status() {

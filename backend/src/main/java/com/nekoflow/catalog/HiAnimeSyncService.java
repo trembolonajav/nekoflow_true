@@ -33,6 +33,7 @@ public class HiAnimeSyncService {
     private final HiAnimeSyncImporter importer;
     private final boolean enabled;
     private final int recentPages;
+    private final int fullScanBatch;
     private final long intervalMs;
     private final String owner = UUID.randomUUID().toString();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
@@ -45,6 +46,7 @@ public class HiAnimeSyncService {
                               HiAnimeSyncImporter importer,
                               @Value("${nekoflow.hianime.enabled:true}") boolean enabled,
                               @Value("${nekoflow.hianime.recent-pages:2}") int recentPages,
+                              @Value("${nekoflow.hianime.full-scan-batch:50}") int fullScanBatch,
                               @Value("${nekoflow.hianime.sync-interval-ms:900000}") long intervalMs) {
         this.jdbc = jdbc;
         this.mapper = mapper;
@@ -52,13 +54,36 @@ public class HiAnimeSyncService {
         this.importer = importer;
         this.enabled = enabled;
         this.recentPages = Math.max(1, Math.min(recentPages, 5));
+        this.fullScanBatch = Math.max(1, Math.min(fullScanBatch, 200));
         this.intervalMs = Math.max(60_000, intervalMs);
     }
 
     @Scheduled(initialDelayString = "${nekoflow.hianime.initial-delay-ms:90000}",
             fixedDelayString = "${nekoflow.hianime.sync-interval-ms:900000}")
     public void scheduled() {
-        if (enabled) trigger("SCHEDULED", null);
+        if (!enabled) return;
+        recoverOrphanRuns();
+        trigger("SCHEDULED", null);
+    }
+
+    /** Execuções interrompidas por reinício do backend ficariam eternamente em RUNNING. */
+    private void recoverOrphanRuns() {
+        int closed = jdbc.sql("""
+                UPDATE hianime_sync_run SET status='FAILED',finished_at=now(),
+                  error_message='Execução órfã: interrompida antes de terminar (provável reinício do backend).'
+                WHERE status IN ('QUEUED','RUNNING')
+                  AND COALESCE(started_at,created_at) < now() - interval '2 hours'""").update();
+        if (closed > 0) log.warn("{} execução(ões) HiAnime órfã(s) encerrada(s) como FAILED", closed);
+    }
+
+    /**
+     * Uma lista de episódios muito maior que o total oficial indica vínculo com a obra
+     * errada. Total desconhecido (obra em exibição sem previsão) não bloqueia.
+     */
+    static boolean exceedsOfficialCount(Integer officialTotal, long providerEpisodes) {
+        if (officialTotal == null || officialTotal <= 0) return false;
+        long limit = Math.max((long) Math.ceil(officialTotal * 1.5), officialTotal + 2L);
+        return providerEpisodes > limit;
     }
 
     public UUID triggerManual(long actorId) {
@@ -90,7 +115,34 @@ public class HiAnimeSyncService {
                     if (seen.add(anime.id())) syncAnime(runId, anime, counters);
                 }
             }
-            finish(runId, "COMPLETED", counters, null);
+            int fullScanned = 0;
+            List<HiAnimeApiClient.RecentAnime> due = jdbc.sql("""
+                    SELECT x.external_id,w.title
+                    FROM external_identifier x
+                    JOIN hianime_sync_work s ON s.work_id=x.work_id
+                    JOIN work w ON w.id=x.work_id
+                    WHERE x.provider='HIANIME' AND x.match_status='CONFIRMED'
+                      AND s.enabled AND s.season_id IS NOT NULL
+                      AND (s.last_checked_at IS NULL
+                           OR s.last_checked_at < now() - make_interval(mins => s.interval_minutes))
+                    ORDER BY s.last_checked_at NULLS FIRST,x.work_id
+                    LIMIT :limit""")
+                    .param("limit", fullScanBatch + seen.size())
+                    .query((rs, n) -> new HiAnimeApiClient.RecentAnime(rs.getString(1), rs.getString(2))).list();
+            for (HiAnimeApiClient.RecentAnime anime : due) {
+                if (fullScanned >= fullScanBatch) break;
+                if (seen.add(anime.id())) {
+                    syncAnime(runId, anime, counters);
+                    fullScanned++;
+                }
+            }
+            if (counters.errors > 0) {
+                String message = counters.errors + " obra(s) falharam; a execução foi parcialmente concluída.";
+                providerHealth("DEGRADED", null, message);
+                finish(runId, "PARTIAL", counters, message);
+            } else {
+                finish(runId, "COMPLETED", counters, null);
+            }
         } catch (Exception e) {
             counters.errors++;
             providerHealth("DOWN", null, limited(e.getMessage(), 600));
@@ -112,6 +164,15 @@ public class HiAnimeSyncService {
             counters.checked++;
             try {
                 List<HiAnimeApiClient.Episode> episodes = api.episodes(anime.id());
+                Integer officialTotal = jdbc.sql("""
+                        SELECT w.total_units FROM work w JOIN hianime_sync_work s ON s.work_id=w.id
+                        WHERE w.id=? AND NOT s.allow_episode_overflow""")
+                        .param(watch.workId()).query(Integer.class).optional().orElse(null);
+                if (exceedsOfficialCount(officialTotal, episodes.size())) {
+                    quarantine(watch.workId(), anime.id(), officialTotal, episodes.size());
+                    counters.review++;
+                    continue;
+                }
                 for (HiAnimeApiClient.Episode episode : episodes) discover(runId, watch, anime, episode, counters);
                 jdbc.sql("""
                         UPDATE hianime_sync_work SET last_checked_at=now(),last_success_at=now(),
@@ -213,6 +274,21 @@ public class HiAnimeSyncService {
         } else {
             if (isNew) counters.review++;
         }
+    }
+
+    /** Para o vínculo e o manda para revisão; nada já importado é apagado. */
+    private void quarantine(long workId, String animeId, int officialTotal, int providerEpisodes) {
+        String reason = "HiAnime lista " + providerEpisodes + " episódios para uma obra com total oficial de "
+                + officialTotal + "; vínculo em quarentena até revisão editorial.";
+        jdbc.sql("""
+                UPDATE hianime_sync_work SET enabled=false,auto_publish=false,last_checked_at=now(),
+                  last_error=?,updated_at=now() WHERE work_id=?""").params(reason, workId).update();
+        jdbc.sql("""
+                UPDATE external_identifier SET match_status='AMBIGUOUS',conflict_kind='EPISODE_COUNT_MISMATCH',
+                  review_priority='HIGH',review_reason=?
+                WHERE work_id=? AND provider='HIANIME' AND external_id=?""")
+                .params(limited(reason, 300), workId, animeId).update();
+        log.warn("Vínculo HiAnime {} da obra {} em quarentena: {}", animeId, workId, reason);
     }
 
     private void logItem(UUID runId, UUID candidateId, long workId, String animeId,

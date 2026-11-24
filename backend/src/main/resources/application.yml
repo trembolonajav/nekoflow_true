@@ -16,6 +16,8 @@ nekoflow:
     origin: ${SUSHI_ANIMES_ORIGIN:https://sushianimes.com.br}
     cdn-hosts: ${SUSHI_ANIMES_CDN_HOSTS:cdn-s01.pixel-sus-4k-image.com,cdn-sv01.maximaimg.online}
     request-timeout-seconds: ${SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS:25}
+    sync-initial-delay-ms: ${SUSHI_ANIMES_SYNC_INITIAL_DELAY_MS:180000}
+    sync-interval-ms: ${SUSHI_ANIMES_SYNC_INTERVAL_MS:21600000}
   public-url: ${NEKOFLOW_PUBLIC_URL:http://localhost:9080}
   bootstrap-admin:
     enabled: ${NEKOFLOW_BOOTSTRAP_ADMIN:false}
@@ -36,10 +38,12 @@ nekoflow:
     sync-on-boot: ${ANILIST_SYNC_ON_BOOT:true}
   hianime:
     enabled: ${HIANIME_SYNC_ENABLED:true}
-    origin: ${HIANIME_ORIGIN:https://hianime.at}
+    origin: ${HIANIME_ORIGIN:https://hianime.fm}
     sync-interval-ms: ${HIANIME_SYNC_INTERVAL_MS:900000}
     initial-delay-ms: ${HIANIME_SYNC_INITIAL_DELAY_MS:90000}
     recent-pages: ${HIANIME_SYNC_RECENT_PAGES:2}
+    # Além dos recentes, revisita uma fatia das obras monitoradas a cada ciclo.
+    full-scan-batch: ${HIANIME_SYNC_FULL_SCAN_BATCH:50}
     request-timeout-seconds: ${HIANIME_API_TIMEOUT_SECONDS:20}
   mangalivre:
     enabled: ${MANGALIVRE_ENABLED:true}
