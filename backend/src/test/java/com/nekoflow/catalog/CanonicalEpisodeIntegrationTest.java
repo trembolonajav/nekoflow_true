@@ -3,6 +3,9 @@ package com.nekoflow.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -11,11 +14,13 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -26,6 +31,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost",
         "nekoflow.hianime.enabled=false"})
+@AutoConfigureMockMvc
 @Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CanonicalEpisodeIntegrationTest {
@@ -38,6 +44,7 @@ class CanonicalEpisodeIntegrationTest {
     @Autowired SushiAnimesArchiveSyncService sushiSync;
     @Autowired HiAnimeSyncImporter hianime;
     @Autowired JdbcClient jdbc;
+    @Autowired MockMvc mvc;
 
     long actor;
     long work;
@@ -122,6 +129,27 @@ class CanonicalEpisodeIntegrationTest {
         assertThat(jdbc.sql("SELECT count(*) FROM episode_source WHERE episode_id=? AND provider='HiAnime API'")
                 .param(existing).query(Long.class).single()).isEqualTo(1);
         assertThat(absoluteCopies()).isZero();
+    }
+
+    @Test
+    void arcsOnlyGroupExistingEpisodesAndNeverReceiveProviderEpisodes() throws Exception {
+        UUID arc = season(2, "Arco 2");
+        jdbc.sql("UPDATE season SET kind='ARC', first_absolute=2, last_absolute=3 WHERE id=?").param(arc).update();
+        UUID publicId = jdbc.sql("SELECT public_id FROM work WHERE id=?").param(work).query(UUID.class).single();
+        mvc.perform(get("/api/v1/works/" + publicId + "/seasons")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+
+        // Temporada 2 do Sushi recomeçando em 1 cairia na posição do arco: a obra vai para revisão.
+        String sushiId = "arc" + work;
+        link(sushiId);
+        sushiCatalog(sushiId, ref(sushiId, 1, "1"), ref(sushiId, 2, "1"));
+        sushiSync.start(actor, true);
+        for (int i = 0; i < 300 && Boolean.TRUE.equals(sushiSync.status().get("running")); i++) Thread.sleep(100);
+        assertThat(jdbc.sql("SELECT count(*) FROM episode WHERE season_id=?").param(arc).query(Long.class).single())
+                .isZero();
+        assertThat(jdbc.sql("""
+                SELECT result FROM catalog_import_item WHERE source_key=?""")
+                .param(sushiId).query(String.class).single()).isEqualTo("REJECTED");
     }
 
     // ---- apoio ----------------------------------------------------------------------------

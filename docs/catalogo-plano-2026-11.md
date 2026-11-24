@@ -249,6 +249,22 @@ dry-run antes de gravar e registro do que foi alterado.
 > O vínculo `one-piece-1` provavelmente pertence à obra `21`. Decidir isso
 > junto com o P0-2.
 
+> **P0-2 concluído em 24/11/2026** com `tools/consolidate_episode_copies.sh`
+> (dry-run, backup em `audit/backups/p0-2-*`, transação e mapa
+> antigo→novo em `merged_unit`). Depois de corrigir os importadores
+> (`CanonicalEpisodeResolver`), para as cópias não voltarem:
+>
+> - **One Piece:** 2.331 → **1.202 episódios** em uma temporada.
+>   - 816 fontes de dublagem PT-BR que só existiam nas cópias passaram ao
+>     canônico; hoje 877 episódios têm dublagem PT-BR.
+>   - As temporadas 2–23 viraram **arcos** (`kind='ARC'`, faixa absoluta).
+>     Elas não aparecem como temporadas na API; o filtro por arco no frontend
+>     ainda não foi feito.
+> - **Hunter×Hunter:** 30 cópias removidas (148 episódios).
+> - **Hotel Inhumans:** 2 cópias removidas; a temporada duplicada virou
+>   rascunho.
+> - `episode_canonical_conflict` = **0** no catálogo inteiro.
+
 **P0-2. Episódios duplicados em One Piece (obra `21`).**
 - Estado atual: a temporada "ONE PIECE" tem os 1.202 episódios, e as
   temporadas 2 a 23 repetem os episódios 62 a 1180. São 2.331 episódios

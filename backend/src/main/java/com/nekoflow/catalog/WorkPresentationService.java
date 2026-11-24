@@ -114,7 +114,7 @@ public class WorkPresentationService {
     private List<Map<String, Object>> seasons(long workId, String language) {
         List<Map<String, Object>> seasons = jdbc.sql("""
                 SELECT s.id, s.title, s.display_number, s.release_date, w.title FROM season s JOIN work w ON w.id = s.work_id
-                WHERE s.work_id = ? AND s.visibility = 'PUBLISHED' ORDER BY s.sort_position""")
+                WHERE s.work_id = ? AND s.visibility = 'PUBLISHED' AND s.kind = 'SEASON' ORDER BY s.sort_position""")
                 .param(workId)
                 .query((rs, n) -> {
                     Map<String, Object> s = new LinkedHashMap<>();
