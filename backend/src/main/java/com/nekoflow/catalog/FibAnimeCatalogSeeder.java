@@ -38,11 +38,14 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
     private final WorkRepository works;
     private final ObjectMapper mapper;
     private final JdbcClient jdbc;
+    private final CanonicalEpisodeResolver episodes;
 
-    public FibAnimeCatalogSeeder(WorkRepository works, ObjectMapper mapper, JdbcClient jdbc) {
+    public FibAnimeCatalogSeeder(WorkRepository works, ObjectMapper mapper, JdbcClient jdbc,
+                                 CanonicalEpisodeResolver episodes) {
         this.works = works;
         this.mapper = mapper;
         this.jdbc = jdbc;
+        this.episodes = episodes;
     }
 
     @Override
@@ -90,7 +93,7 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
                 upsertSeason(workId, seasonId, season);
                 seasonCount++;
                 for (JsonNode episode : season.path("episodes")) {
-                    upsertEpisode(seasonId, source.path("slug").asText(), season.path("number").asText(), episode);
+                    upsertEpisode(workId, seasonId, source.path("slug").asText(), season.path("number").asText(), episode);
                     episodeCount++;
                 }
             }
@@ -277,8 +280,12 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
         jdbc.sql("""
                 INSERT INTO season(id,work_id,title,display_number,sort_position,visibility)
                 VALUES (?,?,?,?,?,'PUBLISHED')
-                ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title, display_number=EXCLUDED.display_number,
-                    sort_position=EXCLUDED.sort_position, visibility='PUBLISHED'
+                ON CONFLICT (id) DO UPDATE SET
+                    -- Temporada com faixa editorial (One Piece por sagas) é do NekoFlow, não do snapshot;
+                    -- a visibilidade de uma temporada existente também é decisão editorial.
+                    title=CASE WHEN season.first_absolute IS NULL THEN EXCLUDED.title ELSE season.title END,
+                    display_number=CASE WHEN season.first_absolute IS NULL THEN EXCLUDED.display_number ELSE season.display_number END,
+                    sort_position=CASE WHEN season.first_absolute IS NULL THEN EXCLUDED.sort_position ELSE season.sort_position END
                 """).params(seasonId, workId, title, Integer.toString(number), number).update();
     }
 
@@ -288,10 +295,14 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
                 .orElseGet(() -> stableUuid("season", slug, Integer.toString(number)));
     }
 
-    private void upsertEpisode(UUID seasonId, String slug, String seasonNumber, JsonNode source) {
+    private void upsertEpisode(long workId, UUID seasonId, String slug, String seasonNumber, JsonNode source) {
         int number = source.path("number").asInt();
+        // O episódio pode ter mudado de temporada (série dividida por sagas): acha o canônico
+        // pelo número absoluto antes de criar outro.
         UUID episodeId = jdbc.sql("SELECT id FROM episode WHERE season_id=? AND sort_position=?")
                 .params(seasonId, number).query(UUID.class).optional()
+                .or(() -> episodes.absoluteSeason(seasonId)
+                        ? episodes.byAbsolute(workId, java.math.BigDecimal.valueOf(number)) : java.util.Optional.empty())
                 .orElseGet(() -> stableUuid("episode", slug, seasonNumber, Integer.toString(number)));
         String code = source.path("code").asText();
         String title = source.path("title").asText(code);
@@ -299,7 +310,10 @@ public class FibAnimeCatalogSeeder implements ApplicationRunner {
                 INSERT INTO episode(id,season_id,title,display_number,sort_position,duration_seconds,availability,
                                     thumbnail_url,source_page_url)
                 VALUES (?,?,?,?,?,?,'UNAVAILABLE',?,?)
-                ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title, display_number=EXCLUDED.display_number,
+                ON CONFLICT (id) DO UPDATE SET
+                    title=CASE WHEN episode.title IS NULL OR episode.title ~* '^(epis[oó]dio|episode|t[0-9]+ ep)\\s*[0-9]'
+                               THEN EXCLUDED.title ELSE episode.title END,
+                    display_number=EXCLUDED.display_number,
                     sort_position=EXCLUDED.sort_position, duration_seconds=EXCLUDED.duration_seconds,
                     thumbnail_url=EXCLUDED.thumbnail_url, source_page_url=EXCLUDED.source_page_url
                 """)

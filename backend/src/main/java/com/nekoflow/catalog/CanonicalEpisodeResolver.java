@@ -51,6 +51,22 @@ public class CanonicalEpisodeResolver {
     }
 
     /**
+     * Temporada editorial cuja faixa absoluta contém o episódio (One Piece "Temporada 2
+     * (Alabasta)" = 62–135; a última faixa pode ficar aberta para os episódios novos).
+     * Quando a obra tem faixas, elas valem mais que a temporada que o provedor sugere.
+     */
+    public Optional<UUID> editorialSeason(long workId, BigDecimal absolute) {
+        if (!wholeNumber(absolute)) return Optional.empty();
+        return jdbc.sql("""
+                SELECT id FROM season
+                WHERE work_id = ? AND kind = 'SEASON' AND visibility = 'PUBLISHED'
+                  AND first_absolute IS NOT NULL AND first_absolute <= ?
+                  AND (last_absolute IS NULL OR last_absolute >= ?)
+                ORDER BY sort_position LIMIT 1""")
+                .params(workId, absolute, absolute).query(UUID.class).optional();
+    }
+
+    /**
      * A temporada do NekoFlow conta em número absoluto? Sim se for a primeira da obra ou
      * se os episódios dela não recomeçam em 1 (mesma regra do backfill da V41).
      */

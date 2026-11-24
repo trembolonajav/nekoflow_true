@@ -268,6 +268,16 @@ dry-run antes de gravar e registro do que foi alterado.
 >   - Episódio novo do Sushi entra na temporada que o Sushi indica, sem criar
 >     cópia.
 >   - Obras só com fonte FIB não informam temporada e continuam como estão.
+> - **Atualização 2 (24/11):** One Piece organizado **por sagas**, com
+>   `tools/apply_season_ranges.sh` e as faixas em
+>   `tools/season-ranges/one-piece-21.txt`.
+>   - São 11 temporadas: "Temporada 1 (East Blue)" 1–61 … "Temporada 11
+>     (Saga Final)" 1086+ (aberta).
+>   - A faixa fica gravada em `first_absolute`/`last_absolute` e manda nos
+>     importadores: Sushi e HiAnime põem episódio novo na faixa que o contém.
+>   - Os seeders de boot (FIB e HiAnime) não sobrescrevem mais título, número
+>     ou visibilidade de temporada editorial, nem título real de episódio.
+>     Comprovado reiniciando com reintegração completa da FIB.
 > - **Hunter×Hunter:** 30 cópias removidas (148 episódios).
 > - **Hotel Inhumans:** 2 cópias removidas; a temporada duplicada virou
 >   rascunho.

@@ -236,8 +236,10 @@ public class HiAnimeCatalogSeeder implements ApplicationRunner {
         jdbc.sql("""
                 INSERT INTO season(id,work_id,title,display_number,sort_position,poster_url,release_date,visibility)
                 VALUES (?,?,?,?,?,?,?,'PUBLISHED')
-                ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title,poster_url=COALESCE(season.poster_url,EXCLUDED.poster_url),
-                    release_date=COALESCE(season.release_date,EXCLUDED.release_date),visibility='PUBLISHED'
+                ON CONFLICT (id) DO UPDATE SET
+                    title=CASE WHEN season.first_absolute IS NULL THEN EXCLUDED.title ELSE season.title END,
+                    poster_url=COALESCE(season.poster_url,EXCLUDED.poster_url),
+                    release_date=COALESCE(season.release_date,EXCLUDED.release_date)
                 """).params(id, workId, title, Integer.toString(number), number, text(work, "poster"), releaseDate(work)).update();
         return id;
     }

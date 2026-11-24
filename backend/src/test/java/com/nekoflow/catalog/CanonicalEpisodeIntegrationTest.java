@@ -157,6 +157,24 @@ class CanonicalEpisodeIntegrationTest {
                 .param(sushiId).query(String.class).single()).isEqualTo("REJECTED");
     }
 
+    @Test
+    void editorialSeasonRangesWinOverTheProviderSeason() throws Exception {
+        // One Piece por sagas: T1 = 1–3, T2 aberta a partir do 4.
+        jdbc.sql("UPDATE season SET first_absolute=1, last_absolute=3 WHERE id=?").param(season1).update();
+        UUID saga = season(2, "Temporada 2 (Saga Final)");
+        jdbc.sql("UPDATE season SET first_absolute=4 WHERE id=?").param(saga).update();
+        String sushiId = "saga" + work;
+        link(sushiId);
+        // O Sushi diz "temporada 7" para os episódios 4 e 5 (numeração contínua).
+        sushiCatalog(sushiId, ref(sushiId, 1, "1"), ref(sushiId, 7, "4"), ref(sushiId, 7, "5"));
+
+        runSushi();
+        assertThat(jdbc.sql("SELECT count(*) FROM episode WHERE season_id=?").param(saga).query(Long.class).single())
+                .as("episódios novos entram na faixa aberta").isEqualTo(2);
+        assertThat(jdbc.sql("SELECT count(*) FROM season WHERE work_id=? AND sort_position=7").param(work)
+                .query(Long.class).single()).as("a temporada 7 do Sushi não é criada").isZero();
+    }
+
     // ---- apoio ----------------------------------------------------------------------------
 
     private void runSushi() throws InterruptedException {

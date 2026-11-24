@@ -261,9 +261,10 @@ public class SushiAnimesArchiveSyncService {
                         WHERE id=?""")
                         .params(limit(episodeTitle, 200), duration, thumbnail, source.url(), episodeId).update();
             } else {
-                // Episódio novo entra na temporada que o Sushi indica (decisão editorial: as
-                // temporadas do provedor organizam a série; o número absoluto evita cópias).
-                UUID seasonId = jdbc.sql("""
+                // Episódio novo entra na faixa editorial da obra (One Piece por sagas) ou, sem
+                // faixas, na temporada que o Sushi indica; o número absoluto evita cópias.
+                UUID editorial = absolute ? episodes.editorialSeason(workId, position).orElse(null) : null;
+                UUID seasonId = editorial != null ? editorial : jdbc.sql("""
                         INSERT INTO season(work_id,title,display_number,sort_position,visibility)
                         VALUES (?,?,?,?, 'PUBLISHED')
                         ON CONFLICT(work_id,sort_position) DO UPDATE SET visibility='PUBLISHED'

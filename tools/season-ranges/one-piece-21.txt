@@ -1,0 +1,13 @@
+# One Piece (AniList 21): uma temporada por saga. Formato: primeiro-último|nome.
+# A última faixa fica aberta ("1086-") para os episódios novos entrarem nela.
+1-61|East Blue
+62-135|Alabasta
+136-206|Ilha do Céu
+207-325|Water 7
+326-384|Thriller Bark
+385-516|Guerra de Marineford
+517-574|Ilha dos Homens-Peixe
+575-746|Dressrosa
+747-889|Whole Cake Island
+890-1085|País de Wano
+1086-|Saga Final

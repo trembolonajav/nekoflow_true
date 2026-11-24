@@ -976,7 +976,7 @@ function render(v) {
                       </h2>
                       <span style={{ fontSize: "14px", color: "#B7B1A4" }}>{txt(v.seasonInfo)}</span>
                     </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
                       <div
                         style={{
                           display: "flex",
@@ -985,6 +985,9 @@ function render(v) {
                           borderRadius: "999px",
                           background: "#1A1714",
                           border: "1px solid rgba(240,238,233,.08)",
+                          maxWidth: "100%",
+                          overflowX: "auto",
+                          scrollbarWidth: "none",
                         }}
                       >
                         {asList(v.seasonTabs).map((s, $index) => (
@@ -1002,6 +1005,8 @@ function render(v) {
                                 borderRadius: "999px",
                                 fontSize: "13px",
                                 fontWeight: "500",
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
                                 background: `${s?.bg ?? ""}`,
                                 color: `${s?.color ?? ""}`,
                               }}
@@ -1040,6 +1045,8 @@ function render(v) {
                                 borderRadius: "999px",
                                 fontSize: "13px",
                                 fontWeight: "500",
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
                                 background: `${s?.bg ?? ""}`,
                                 color: `${s?.color ?? ""}`,
                               }}
@@ -2657,6 +2664,8 @@ class DynamicObraLogic extends ObraLogic {
     const curLeft = curP && curP.durationMs ? Math.max(1, Math.ceil((curP.durationMs - curP.positionMs) / 60000)) : null;
     const target = resumeEp || firstAvailable;
     const sLabel = (e) => (w.seasons.length > 1 ? `T${e.season.n} · ` : "");
+    // Temporada com nome editorial ("Temporada 2 (Alabasta)") mostra o nome inteiro.
+    const named = (x) => !!x.short && !!x.label && x.label !== x.short && x.label.startsWith(x.short + " (");
     const orig = w.original;
     const origWord = orig ? (orig.typeLabel === "Mangá" ? "mangá" : orig.typeLabel === "Manhwa" ? "manhwa" : "original") : "";
     const STATUS = ["Assistindo", "Planejado", "Concluído", "Pausado", "Abandonado"];
@@ -2719,7 +2728,7 @@ class DynamicObraLogic extends ObraLogic {
         go: () => this.setTab(k),
       })),
       seasonInfo: [
-        season.n === 1 ? w.title : season.label,
+        named(season) ? season.label : season.n === 1 ? w.title : season.label,
         season.years,
         `${season.eps.length} ${season.eps.length === 1 ? "episódio" : "episódios"}`,
         w.plannedEpisodes && w.plannedEpisodes > w.episodeCount ? `${w.plannedEpisodes} previstos` : null,
@@ -2727,7 +2736,7 @@ class DynamicObraLogic extends ObraLogic {
         .filter(Boolean)
         .join(" · "),
       seasonTabs: w.seasons.map((x) => ({
-        label: x.short || x.label,
+        label: named(x) ? x.label : x.short || x.label,
         count: x.eps.length,
         bg: x.n === season.n ? "#DBAF57" : "transparent",
         color: x.n === season.n ? "#1A1714" : "#F0EEE9",

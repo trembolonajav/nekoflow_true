@@ -104,13 +104,15 @@ public class HiAnimeSyncImporter {
         } else {
             episodeId = UUID.nameUUIDFromBytes(("nekoflow:hianime:live:" + c.animeId() + ":" + c.episodeId())
                     .getBytes(StandardCharsets.UTF_8));
+            // Faixa editorial da obra (temporadas por saga) vale mais que a temporada do vínculo.
+            UUID season = absolute ? episodes.editorialSeason(c.workId(), c.number()).orElse(c.seasonId()) : c.seasonId();
             jdbc.sql("""
                     INSERT INTO episode(id,season_id,title,display_number,sort_position,availability,source_page_url,
                                         absolute_number)
                     VALUES (?,?,?,?,?,'STREAM',?,?)
                     ON CONFLICT (id) DO UPDATE SET title=COALESCE(NULLIF(EXCLUDED.title,''),episode.title),
                         availability='STREAM',source_page_url=EXCLUDED.source_page_url""")
-                    .params(episodeId, c.seasonId(), limited(c.title(), 200), display(c.number()), c.number(),
+                    .params(episodeId, season, limited(c.title(), 200), display(c.number()), c.number(),
                             sourcePage, absolute ? c.number() : null).update();
         }
         for (int i = 0; i < sources.size(); i++) {
