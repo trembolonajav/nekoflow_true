@@ -20,8 +20,15 @@ public class WorkRepository {
         this.jdbc = jdbc;
     }
 
+    /** Só o que o site pode mostrar: publicado e não absorvido por uma fusão. */
+    private static final String PUBLIC = "visibility = 'PUBLISHED' AND merged_into_id IS NULL";
+
     public Optional<Work> find(long id) {
         return jdbc.sql("SELECT * FROM work WHERE id = ?").param(id).query(WorkRepository::map).optional();
+    }
+
+    public Optional<Work> findPublic(long id) {
+        return jdbc.sql("SELECT * FROM work WHERE id = ? AND " + PUBLIC).param(id).query(WorkRepository::map).optional();
     }
 
     public Work require(long id) {
@@ -30,11 +37,19 @@ public class WorkRepository {
     }
 
     public Optional<Work> findBySlug(String section, String slug) {
+        return findBySlug(section, slug, false);
+    }
+
+    public Optional<Work> findPublicBySlug(String section, String slug) {
+        return findBySlug(section, slug, true);
+    }
+
+    private Optional<Work> findBySlug(String section, String slug, boolean publicOnly) {
         int dash = slug.lastIndexOf('-');
         if (dash >= 0) {
             try {
                 long id = Long.parseLong(slug.substring(dash + 1));
-                Optional<Work> byId = find(id).filter(w -> w.section().equals(section) && w.slug().equals(slug));
+                Optional<Work> byId = (publicOnly ? findPublic(id) : find(id)).filter(w -> w.section().equals(section) && w.slug().equals(slug));
                 if (byId.isPresent()) {
                     return byId;
                 }
@@ -42,7 +57,8 @@ public class WorkRepository {
                 // Slugs antigos sem ID continuam aceitos abaixo.
             }
         }
-        return jdbc.sql("SELECT * FROM work ORDER BY popularity DESC NULLS LAST")
+        return jdbc.sql("SELECT * FROM work" + (publicOnly ? " WHERE " + PUBLIC : "")
+                        + " ORDER BY popularity DESC NULLS LAST")
                 .query(WorkRepository::map).list().stream()
                 .filter(w -> w.section().equals(section) && w.titleSlug().equals(slug))
                 .findFirst();
@@ -104,12 +120,21 @@ public class WorkRepository {
     }
 
     public List<Work> search(String q, int limit) {
+        return search(q, limit, false);
+    }
+
+    public List<Work> searchPublic(String q, int limit) {
+        return search(q, limit, true);
+    }
+
+    private List<Work> search(String q, int limit, boolean publicOnly) {
+        String where = publicOnly ? " WHERE " + PUBLIC : "";
         String n = Text.norm(q);
         if (n.isEmpty()) {
-            return jdbc.sql("SELECT * FROM work ORDER BY popularity DESC NULLS LAST LIMIT ?")
+            return jdbc.sql("SELECT * FROM work" + where + " ORDER BY popularity DESC NULLS LAST LIMIT ?")
                     .param(limit).query(WorkRepository::map).list();
         }
-        List<Work> all = jdbc.sql("SELECT * FROM work").query(WorkRepository::map).list();
+        List<Work> all = jdbc.sql("SELECT * FROM work" + where).query(WorkRepository::map).list();
         List<Work> out = new ArrayList<>();
         for (Work w : all) {
             if (Text.norm(w.title()).contains(n) || Text.norm(w.altTitles()).contains(n)) {

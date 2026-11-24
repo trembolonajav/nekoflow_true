@@ -407,6 +407,35 @@ do código.
 
 ---
 
+## 5.1 Auditoria externa do ZIP: conferência no código atual
+
+A auditoria foi feita sobre o ZIP da `main` do GitHub, que vai até a V33. Cada
+achado foi conferido no código e no banco locais (até a V41) em 23/11/2026.
+
+| Achado | Situação real | Ação |
+|---|---|---|
+| `/api/catalog/*` expõe rascunhos | **Confirmado ao vivo:** o especial `187380` (DRAFT) saía por ID e por slug. | **Corrigido:** search, all, works/{id} e slug retornam só obras publicadas e não fundidas. Editor ou acima continua vendo rascunhos. |
+| (novo, fora da auditoria) `/api/v1/episodes/{id}/source`, `/chapters/{id}/source` e `/seasons/{id}/episodes` | Davam a URL da fonte ou a lista de episódios de obra não publicada. | **Corrigido** junto, com teste `draftWorksStayOutOfEveryPublicCatalogPath`. |
+| `/api/catalog/all` entrega o catálogo inteiro | **Confirmado: 46 MB por chamada**, usado pelo Explorar **e pelo `Header.jsx`** (busca global). | Pendente: P1-1 (despublicar fichas vazias) + paginação no servidor (P1-9). |
+| Busca textual em memória (`WorkRepository.search`) | Confirmado. | P1-9. |
+| N+1 em `CatalogV1Controller.summary()` | Confirmado. | P1-9. |
+| `ReadingHomeService` carrega todas as leituras | Confirmado. | P1-10. |
+| Demo, cookie, portas e mensagens de erro em produção | **Já resolvido** em `compose.production.yml` + `application-prod.yml`: demo off, cookie `Secure`, `include-message: never`, só a porta do frontend, segredos obrigatórios. O `docker-compose.yml` de desenvolvimento continua aberto, o que é esperado. | Nenhuma. |
+| Política +18 inexistente no backend | Confirmado. | P3-1. Precisa da sua decisão de produto antes. |
+| Execuções presas em `RUNNING` | HiAnime resolvido (V40). Leitura e Sushi ainda usam flag por processo. | P2-6: lease no banco para todos os importadores. |
+| Telemetria pública sem limite de taxa | Confirmado. | P2-7. |
+| Sem backup automatizado | Confirmado. Os backups atuais são manuais (`audit/backups/`). | P2-8. |
+
+**P1-9. Busca e Explorar paginados no servidor.**
+- Fazer: `GET /api/v1/works?q=&page=` com SQL e índice trigram, retornando o
+  card numa consulta só (sem N+1).
+- Fazer: o `Header.jsx` e o `Explorar.jsx` deixam de baixar o `/all`.
+- Pronto quando: nenhuma resposta pública passa de ~200 KB.
+
+**P1-10. Home de leituras e de anime com seleção no SQL.**
+- Fazer: buscar já limitado a 600 itens, em vez de carregar tudo e cortar em
+  Java.
+
 ## 6. Regras para o Codex (ou qualquer agente) mexer no catálogo
 
 1. Um problema por execução. Nada de "pente-fino de tudo" numa rodada só de

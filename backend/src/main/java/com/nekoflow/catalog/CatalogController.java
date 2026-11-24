@@ -2,7 +2,10 @@ package com.nekoflow.catalog;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,14 +28,15 @@ public class CatalogController {
     @GetMapping("/search")
     public List<Map<String, Object>> search(@RequestParam(defaultValue = "") String q,
                                             @RequestParam(defaultValue = "10") int limit) {
-        return works.search(q, Math.min(Math.max(limit, 1), 50)).stream().map(Work::view).toList();
+        int capped = Math.min(Math.max(limit, 1), 50);
+        return (staff() ? works.search(q, capped) : works.searchPublic(q, capped)).stream().map(Work::view).toList();
     }
 
     /** Catálogo completo no formato da busca global (inclui obras cadastradas pela equipe). */
     @GetMapping("/all")
     public List<Map<String, Object>> all() {
         Map<Long, Map<String, String>> langs = languages.byWork();
-        return works.search("", 100_000).stream().map(w -> {
+        return works.searchPublic("", 100_000).stream().map(w -> {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             m.put("id", w.id());
             m.put("title", w.title());
@@ -55,7 +59,9 @@ public class CatalogController {
 
     @GetMapping("/works/{id}")
     public Map<String, Object> get(@PathVariable long id) {
-        return works.require(id).view();
+        return (staff() ? works.find(id) : works.findPublic(id))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Obra não encontrada."))
+                .view();
     }
 
     @GetMapping("/{section}/{slug}")
@@ -63,8 +69,14 @@ public class CatalogController {
         if (!"animes".equals(section) && !"leituras".equals(section)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Obra não encontrada.");
         }
-        return works.findBySlug(section, slug)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Obra não encontrada."))
+        Optional<Work> work = staff() ? works.findBySlug(section, slug) : works.findPublicBySlug(section, slug);
+        return work.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Obra não encontrada."))
                 .view();
+    }
+
+    /** Editores continuam vendo rascunhos (pré-visualização e vínculo de pedidos). */
+    private static boolean staff() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> "ROLE_EDITOR".equals(a.getAuthority()));
     }
 }

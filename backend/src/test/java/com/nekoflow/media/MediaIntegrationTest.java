@@ -143,6 +143,26 @@ class MediaIntegrationTest {
     }
 
     @Test
+    void draftWorksStayOutOfEveryPublicCatalogPath() throws Exception {
+        jdbc.sql("UPDATE work SET visibility='DRAFT' WHERE id IN (?, ?)").params(animeId, mangaId).update();
+        String slug = jdbc.sql("SELECT slug FROM work WHERE id=?").param(animeId).query(String.class).single();
+
+        mvc.perform(get("/api/catalog/works/" + animeId)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/catalog/animes/" + slug)).andExpect(status().isNotFound());
+        assertThat(body(mvc.perform(get("/api/catalog/search").param("q", slug))).size()).isZero();
+        assertThat(body(mvc.perform(get("/api/catalog/all"))).findValues("id").stream()
+                .map(JsonNode::asLong)).doesNotContain(animeId, mangaId);
+        assertThat(body(mvc.perform(get("/api/v1/seasons/" + season + "/episodes"))).size()).isZero();
+        mvc.perform(get("/api/v1/episodes/" + ep1 + "/source")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/chapters/" + ch1 + "/source")).andExpect(status().isNotFound());
+
+        // A equipe continua achando o rascunho para pré-visualizar e vincular pedidos.
+        mvc.perform(get("/api/catalog/works/" + animeId).with(editor)).andExpect(status().isOk());
+        assertThat(body(mvc.perform(get("/api/catalog/search").param("q", slug).with(editor))).size()).isOne();
+        mvc.perform(get("/api/catalog/works/" + animeId).with(user)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void providerRegistryChangesSourcePreferenceWithoutChangingThePlayer() throws Exception {
         jdbc.sql("UPDATE media_provider SET registry_code='fib-anime' WHERE id=?").param(videoProvider).update();
         UUID alternativeProvider = provider("ALT_" + UUID.randomUUID(), "VIDEO", "video.example.test");
