@@ -7,13 +7,11 @@ import Footer from "../components/Footer";
 import { api } from "../lib/api";
 import { session, goLogin } from "../lib/session";
 import { getWorkUrl, normalizeSearch } from "../features/catalog/workNavigation";
-import { mergeCatalogList } from "../features/catalog/mergeCatalog";
 import { libraryApi } from "../features/library/libraryApi";
 import { track } from "../features/telemetry/telemetry";
 import { getLocale, subscribeLocale } from "../i18n/locale";
 import {
   availabilityNote,
-  availableIn,
   languageLabels,
   languageSummary,
   showcaseLanguage,
@@ -34,9 +32,18 @@ const quickBtn = (on) => ({
   border: "1px solid rgba(219,175,87,.45)",
 });
 
+const DECADES = { "2020s": [2020, 2099], "2010s": [2010, 2019], "2000s": [2000, 2009], "Antes de 2000": [0, 1999] };
+const EP_RANGES = { "Até 13": [0, 13], "14 a 26": [14, 26], "Mais de 26": [27, 9999] };
+const ORIGINS = { Japão: "JP", "Coreia do Sul": "KR" };
+const PAGE_SIZE = 24;
+
 class ExplorarLogic extends DCLogic {
   state = {
     items: [],
+    counts: null,
+    total: 0,
+    page: 0,
+    loaded: false,
     q: "",
     kind: "todos",
     genres: [],
@@ -47,12 +54,10 @@ class ExplorarLogic extends DCLogic {
     minScore: null,
     vertical: false,
     dubPt: false,
-    dubbed: null,
     allLangs: false,
     langSummary: null,
     epRange: null,
     sort: "pop",
-    limit: 24,
   };
   componentDidMount() {
     const p = new URLSearchParams(location.search);
@@ -78,27 +83,68 @@ class ExplorarLogic extends DCLogic {
       epRange: p.get("episodios"),
       sort: p.get("ordem") || "pop",
     });
-    // Catálogo editorial + obras cadastradas pela equipe (mesmo id, sem duplicar).
-    Promise.all([
-      api.get("/api/content/explorar"),
-      api.get("/api/catalog/all").catch(() => []),
-    ]).then(([items, all]) => {
-      this.setState({ items: mergeCatalogList(items, all).map((w) => ({
-        ...w, genres: w.genres || [], themes: w.themes || [], score: w.score ?? null,
-        origin: w.origin ?? null, studio: w.studio || "", pop: w.pop || 1,
-      })) });
+    // Idioma do site decide a vitrine; a busca por texto mostra tudo. Filtros, ordem,
+    // contagem e páginas saem do servidor: o navegador só recebe os cards exibidos.
+    languageSummary()
+      .catch(() => ({}))
+      .then((langSummary) => this.setState({ langSummary }, () => this.load()));
+    this.offLocale = subscribeLocale(() => {
+      this.forceUpdate();
+      this.load();
     });
-    // Obras com dublagem PT-BR realmente disponível (fontes ativas), para o filtro.
-    api.get("/api/v1/works/dubbed?lang=pt-BR")
-      .then((ids) => this.setState({ dubbed: new Set(ids) }))
-      .catch(() => this.setState({ dubbed: new Set() }));
-    // Idioma do site decide a vitrine; a busca por texto mostra tudo.
-    languageSummary().then((langSummary) => this.setState({ langSummary }));
-    this.offLocale = subscribeLocale(() => this.forceUpdate());
     this.loadMine();
   }
   componentWillUnmount() {
     if (this.offLocale) this.offLocale();
+    clearTimeout(this.loadTimer);
+    clearTimeout(this.qTimer);
+  }
+  /** Busca uma página de cards no servidor; respostas de filtros antigos são descartadas. */
+  load(more = false) {
+    const s = this.state;
+    const isRead = ["mangas", "manhwas", "webtoons"].includes(s.kind);
+    const ql = normalizeSearch(s.q);
+    const showcase = s.allLangs || ql ? null : showcaseLanguage(s.langSummary, getLocale());
+    const p = new URLSearchParams({ kind: s.kind, sort: s.sort, page: String(more ? s.page + 1 : 0), size: String(PAGE_SIZE) });
+    if (s.q.trim()) p.set("q", s.q.trim());
+    s.genres.forEach((g) => p.append("genre", g));
+    s.themes.forEach((t) => p.append("theme", t));
+    if (s.status) p.set("status", s.status);
+    if (ORIGINS[s.origin]) p.set("origin", ORIGINS[s.origin]);
+    if (DECADES[s.decade]) {
+      p.set("yearFrom", DECADES[s.decade][0]);
+      p.set("yearTo", DECADES[s.decade][1]);
+    }
+    if (s.minScore) p.set("minScore", String(s.minScore * 10));
+    if (isRead && s.vertical) p.set("vertical", "true");
+    if (!isRead && s.dubPt) p.set("dub", "pt-BR");
+    if (showcase) p.set("lang", showcase);
+    if (s.kind === "animes" && EP_RANGES[s.epRange]) {
+      p.set("epMin", EP_RANGES[s.epRange][0]);
+      p.set("epMax", EP_RANGES[s.epRange][1]);
+    }
+    const seq = (this.loadSeq = (this.loadSeq || 0) + 1);
+    api
+      .get(`/api/catalog/explore?${p}`)
+      .then((page) => {
+        if (seq !== this.loadSeq) return;
+        this.setState({
+          items: more ? [...s.items, ...page.items] : page.items,
+          counts: page.counts,
+          total: page.total,
+          page: page.page,
+          loaded: true,
+        });
+        // Busca para o painel (buscas sem resultado viram pendência): registra 1,5 s após parar de digitar.
+        if (ql && !more && ql !== this.trackedQ) {
+          clearTimeout(this.qTimer);
+          this.qTimer = setTimeout(() => {
+            this.trackedQ = ql;
+            track("search", { q: s.q.trim().slice(0, 120), results: page.total });
+          }, 1500);
+        }
+      })
+      .catch(() => seq === this.loadSeq && this.setState({ loaded: true }));
   }
   /** Lista e favoritos da conta (fonte única), para os botões rápidos dos cards. */
   loadMine() {
@@ -144,7 +190,13 @@ class ExplorarLogic extends DCLogic {
     } catch (e) {}
   }
   set(patch) {
-    this.setState({ ...patch, limit: 24 }, () => this.sync());
+    this.setState(patch, () => {
+      this.sync();
+      // Digitação espera uma pausa curta; os demais filtros recarregam na hora.
+      clearTimeout(this.loadTimer);
+      if ("q" in patch) this.loadTimer = setTimeout(() => this.load(), 250);
+      else this.load();
+    });
   }
   toggleArr(key, v) {
     const a = this.state[key];
@@ -167,49 +219,12 @@ class ExplorarLogic extends DCLogic {
     const loggedIn = this.props.loggedIn ?? true;
     const isAnim = s.kind === "animes" || s.kind === "filmes";
     const isRead = ["mangas", "manhwas", "webtoons"].includes(s.kind);
-    const decades = { "2020s": [2020, 2099], "2010s": [2010, 2019], "2000s": [2000, 2009], "Antes de 2000": [0, 1999] };
-    const eps = { "Até 13": [0, 13], "14 a 26": [14, 26], "Mais de 26": [27, 9999] };
+    const decades = DECADES;
+    const eps = EP_RANGES;
     const ql = normalizeSearch(s.q);
     const locale = getLocale();
     const showcase = s.allLangs || ql ? null : showcaseLanguage(s.langSummary, locale);
     const langText = languageLabels(locale);
-    const base = s.items.filter((x) => {
-      if (ql && !normalizeSearch(x.title + " " + x.alt + " " + x.studio).includes(ql)) return false;
-      if (!availableIn(x, showcase)) return false;
-      if (s.genres.length && !s.genres.every((g) => x.genres.includes(g))) return false;
-      if (s.themes.length && !s.themes.every((t) => x.themes.includes(t))) return false;
-      if (s.status && x.status !== s.status) return false;
-      if (s.origin && x.origin !== { Japão: "JP", "Coreia do Sul": "KR" }[s.origin]) return false;
-      if (s.decade) {
-        const [a, b] = decades[s.decade];
-        if (!x.year || x.year < a || x.year > b) return false;
-      }
-      if (s.minScore && !(x.score >= s.minScore * 10)) return false;
-      if (isRead && s.vertical && !x.webtoon) return false;
-      if (s.dubPt && !isRead && !(s.dubbed && s.dubbed.has(x.id))) return false;
-      if (s.kind === "animes" && s.epRange) {
-        const [a, b] = eps[s.epRange];
-        if (!x.eps || x.eps < a || x.eps > b) return false;
-      }
-      return true;
-    });
-    const list = base.filter((x) => this.matchKind(x, s.kind));
-    // Busca para o painel (buscas sem resultado viram pendência): registra 1,5 s após parar de digitar.
-    if (ql && s.items.length && ql !== this.trackedQ) {
-      clearTimeout(this.qTimer);
-      const results = list.length;
-      this.qTimer = setTimeout(() => {
-        this.trackedQ = ql;
-        track("search", { q: s.q.trim().slice(0, 120), results });
-      }, 1500);
-    }
-    const sorters = {
-      pop: (a, b) => b.pop - a.pop,
-      score: (a, b) => (b.score || 0) - (a.score || 0),
-      recent: (a, b) => (b.year || 0) - (a.year || 0),
-      az: (a, b) => a.title.localeCompare(b.title),
-    };
-    list.sort(sorters[s.sort]);
     const label = (x) =>
       x.kind === "anime"
         ? "Anime"
@@ -232,7 +247,7 @@ class ExplorarLogic extends DCLogic {
     };
     const inLib = new Set((s.lib || []).map((y) => y.id));
     const favSet = new Set(s.favs || []);
-    const results = list.slice(0, s.limit).map((x) => ({
+    const results = s.items.map((x) => ({
       ...x,
       inList: inLib.has(x.id),
       fav: favSet.has(x.id),
@@ -375,7 +390,7 @@ class ExplorarLogic extends DCLogic {
       ["webtoons", "Webtoons"],
     ];
     const K = this.props.initialKind ? allKinds.filter(([k]) => k === "animes" || k === "filmes") : allKinds;
-    const loaded = s.items.length > 0;
+    const loaded = s.loaded;
     return {
       loggedIn,
       pageTitle: this.props.pageTitle || "Explorar",
@@ -390,7 +405,7 @@ class ExplorarLogic extends DCLogic {
       onSort: (e) => this.set({ sort: e.target.value }),
       kinds: K.map(([k, l]) => ({
         label: l,
-        count: loaded ? base.filter((x) => this.matchKind(x, k)).length : "",
+        count: s.counts ? s.counts[k] : "",
         pick: () => this.set({ kind: k }),
         bg: k === s.kind ? "#DBAF57" : "transparent",
         border: k === s.kind ? "#DBAF57" : "rgba(240,238,233,.15)",
@@ -416,17 +431,17 @@ class ExplorarLogic extends DCLogic {
           epRange: null,
         }),
       countLabel: loaded
-        ? `${list.length} ${list.length === 1 ? "obra" : "obras"}${
+        ? `${s.total} ${s.total === 1 ? "obra" : "obras"}${
             s.langSummary && !showcaseLanguage(s.langSummary, locale) && !ql ? ` · ${langText.few}` : ""
           }`
         : "Carregando…",
       results,
-      hasResults: list.length > 0,
-      empty: loaded && list.length === 0,
+      hasResults: s.items.length > 0,
+      empty: loaded && s.total === 0,
       requestHref: `/solicitacoes?titulo=${encodeURIComponent(s.q || "")}`,
-      hasMore: list.length > s.limit,
-      remaining: Math.max(0, list.length - s.limit),
-      more: () => this.setState({ limit: s.limit + 24 }),
+      hasMore: s.items.length < s.total,
+      remaining: Math.max(0, s.total - s.items.length),
+      more: () => this.load(true),
     };
   }
 }

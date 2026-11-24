@@ -18,11 +18,34 @@ import org.springframework.web.server.ResponseStatusException;
 public class CatalogController {
 
     private final WorkRepository works;
-    private final LanguageAvailabilityService languages;
+    private final CatalogExploreService explore;
 
-    public CatalogController(WorkRepository works, LanguageAvailabilityService languages) {
+    public CatalogController(WorkRepository works, CatalogExploreService explore) {
         this.works = works;
-        this.languages = languages;
+        this.explore = explore;
+    }
+
+    /** Busca e Explorar paginados no banco: cards da página + contagem por tipo. */
+    @GetMapping("/explore")
+    public Map<String, Object> explore(@RequestParam(defaultValue = "") String q,
+                                       @RequestParam(defaultValue = "todos") String kind,
+                                       @RequestParam(required = false) List<String> genre,
+                                       @RequestParam(required = false) List<String> theme,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String origin,
+                                       @RequestParam(required = false) Integer yearFrom,
+                                       @RequestParam(required = false) Integer yearTo,
+                                       @RequestParam(required = false) Integer minScore,
+                                       @RequestParam(defaultValue = "false") boolean vertical,
+                                       @RequestParam(required = false) String dub,
+                                       @RequestParam(required = false) String lang,
+                                       @RequestParam(required = false) Integer epMin,
+                                       @RequestParam(required = false) Integer epMax,
+                                       @RequestParam(defaultValue = "pop") String sort,
+                                       @RequestParam(defaultValue = "0") int page,
+                                       @RequestParam(defaultValue = "24") int size) {
+        return explore.explore(new CatalogExploreService.Query(q, kind, genre, theme, status, origin, yearFrom,
+                yearTo, minScore, vertical, dub, lang, epMin, epMax, sort, page, size));
     }
 
     @GetMapping("/search")
@@ -30,31 +53,6 @@ public class CatalogController {
                                             @RequestParam(defaultValue = "10") int limit) {
         int capped = Math.min(Math.max(limit, 1), 50);
         return (staff() ? works.search(q, capped) : works.searchPublic(q, capped)).stream().map(Work::view).toList();
-    }
-
-    /** Catálogo completo no formato da busca global (inclui obras cadastradas pela equipe). */
-    @GetMapping("/all")
-    public List<Map<String, Object>> all() {
-        Map<Long, Map<String, String>> langs = languages.byWork();
-        return works.searchPublic("", 100_000).stream().map(w -> {
-            Map<String, Object> m = new java.util.LinkedHashMap<>();
-            m.put("id", w.id());
-            m.put("title", w.title());
-            m.put("alt", w.altTitles());
-            m.put("cover", w.cover());
-            m.put("banner", w.banner());
-            m.put("kind", w.kind());
-            m.put("webtoon", w.webtoon());
-            m.put("year", w.year());
-            m.put("eps", "anime".equals(w.kind()) ? w.totalUnits() : null);
-            m.put("ch", w.isAnimation() ? null : w.totalUnits());
-            m.put("pop", w.popularity() == null ? 1 : w.popularity());
-            m.put("status", w.airingStatus());
-            m.put("href", w.href());
-            // Idiomas do site em que dá para ver/ler: {"pt-BR":"dub,sub","en":"sub"}; vazio = nada disponível ainda.
-            m.put("langs", langs.getOrDefault(w.id(), Map.of()));
-            return m;
-        }).toList();
     }
 
     @GetMapping("/works/{id}")

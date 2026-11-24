@@ -48,6 +48,13 @@ public class ApiExceptionHandler {
                 .body(ApiErrors.body(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message, request));
     }
 
+    /** Rota da API que não existe: 404, não falha interna (nem log de erro). */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    ResponseEntity<Map<String, Object>> noRoute(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiErrors.body(
+                HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Conteúdo não encontrado.", request));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Map<String, Object>> validation(MethodArgumentNotValidException exception,
                                                     HttpServletRequest request) {

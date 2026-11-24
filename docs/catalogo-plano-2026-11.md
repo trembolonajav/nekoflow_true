@@ -432,6 +432,25 @@ achado foi conferido no código e no banco locais (até a V41) em 23/11/2026.
 - Fazer: o `Header.jsx` e o `Explorar.jsx` deixam de baixar o `/all`.
 - Pronto quando: nenhuma resposta pública passa de ~200 KB.
 
+> **P1-9 concluído em 24/11/2026.**
+>
+> - `GET /api/catalog/explore`: filtros, ordem, contagem por tipo e página no
+>   SQL.
+> - Busca sem acento com `pg_trgm` + `unaccent` sobre `work_title.search_norm`
+>   (V42).
+> - Índices parciais das obras públicas (V43).
+> - O Header e o Explorar não baixam mais o catálogo, e `/api/catalog/all` foi
+>   removido.
+> - Resultado medido:
+>   - payload de 46 MB → ~18 KB por página;
+>   - vitrine em 0,13–0,2 s (antes 2 s);
+>   - busca por texto entre 15 e 25 ms.
+> - Bônus: o filtro de gênero passou a usar os gêneros reais do banco (antes
+>   só funcionava nos 160 itens editoriais).
+> - Restam lentas (~0,6–0,75 s): busca com 1 ou 2 letras (o trigram precisa de
+>   3) e gênero ordenado por nota (nota lida do JSON do snapshot). Ambas ficam
+>   para a P1-10, junto com a coluna de nota.
+
 **P1-10. Home de leituras e de anime com seleção no SQL.**
 - Fazer: buscar já limitado a 600 itens, em vez de carregar tudo e cortar em
   Java.

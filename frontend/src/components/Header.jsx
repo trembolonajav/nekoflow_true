@@ -8,7 +8,7 @@ import { getWorkUrl } from "../features/catalog/workNavigation";
 import { libraryApi } from "../features/library/libraryApi";
 import LanguageSelector from "./LanguageSelector";
 import { getLocale, subscribeLocale } from "../i18n/locale";
-import { availabilityNote, availableIn, languageSummary, showcaseLanguage } from "../features/catalog/contentLanguage";
+import { availabilityNote, languageSummary, showcaseLanguage } from "../features/catalog/contentLanguage";
 
 class HeaderLogic extends DCLogic {
   state = {
@@ -65,17 +65,21 @@ class HeaderLogic extends DCLogic {
       .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af ]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-  loadCatalog() {
-    if (this.catalogLoading) return;
-    this.catalogLoading = true;
-    api.get("/api/catalog/all")
-      .then((items) => {
-        this.catalog = items.map((x) => ({ ...x, _t: this.norm(x.title), _a: this.norm(x.alt) }));
-        return languageSummary().then((summary) => (this.langSummary = summary));
+  /** "Em alta": os 5 mais populares no idioma da vitrine, direto do servidor. */
+  loadTrending() {
+    if (this.trending || this.trendingLoading) return;
+    this.trendingLoading = true;
+    languageSummary()
+      .then((summary) => {
+        const lang = showcaseLanguage(summary, getLocale());
+        return api.get(`/api/catalog/explore?size=5${lang ? `&lang=${encodeURIComponent(lang)}` : ""}`);
       })
-      .then(() => {
+      .then((page) => {
+        this.trending = page.items;
         this.forceUpdate();
-      });
+      })
+      .catch(() => {})
+      .finally(() => (this.trendingLoading = false));
   }
   onDocDown = (e) => {
     if (this.boxRef.current && !this.boxRef.current.contains(e.target) && this.state.open)
@@ -89,20 +93,22 @@ class HeaderLogic extends DCLogic {
       this.inputRef.current && this.inputRef.current.focus();
     }
   };
-  search(q) {
+  /** Busca no servidor com uma espera curta; resposta de um termo antigo é descartada. */
+  searchServer(q) {
+    clearTimeout(this.searchTimer);
     const nq = this.norm(q);
-    if (!nq || !this.catalog) return [];
-    const out = [];
-    for (const x of this.catalog) {
-      let s = 0;
-      if (x._t.startsWith(nq)) s = 100;
-      else if ((" " + x._t).includes(" " + nq)) s = 70;
-      else if (x._a.split(" | ").some((a) => this.norm(a).startsWith(nq))) s = 55;
-      else if ((" " + x._a).includes(" " + nq)) s = 40;
-      else if (x._t.includes(nq)) s = 25;
-      if (s) out.push({ x, s: s + Math.log10(x.pop || 1) });
-    }
-    return out.sort((a, b) => b.s - a.s).map((o) => o.x);
+    if (!nq) return;
+    this.searchTimer = setTimeout(() => {
+      const seq = (this.searchSeq = (this.searchSeq || 0) + 1);
+      api
+        .get(`/api/catalog/explore?size=12&q=${encodeURIComponent(q.trim())}`)
+        .then((page) => {
+          if (seq !== this.searchSeq) return;
+          this.results = { q: nq, items: page.items };
+          this.forceUpdate();
+        })
+        .catch(() => {});
+    }, 200);
   }
   hl(title, q) {
     const nq = this.norm(q);
@@ -127,7 +133,10 @@ class HeaderLogic extends DCLogic {
     // Outras telas avisam quando algo pessoal muda (biblioteca, avisos lidos).
     this.onPersonal = () => this.loadPersonal();
     window.addEventListener("nk:personal", this.onPersonal);
-    this.unsubscribeLocale = subscribeLocale(() => this.forceUpdate());
+    this.unsubscribeLocale = subscribeLocale(() => {
+      this.trending = null; // "Em alta" depende do idioma do site
+      this.forceUpdate();
+    });
     document.addEventListener("mousedown", this.onDocDown);
     document.addEventListener("keydown", this.onDocKey);
     document.addEventListener("scroll", this.onScroll, { passive: true, capture: true });
@@ -139,6 +148,7 @@ class HeaderLogic extends DCLogic {
     document.removeEventListener("mousedown", this.onDocDown);
     document.removeEventListener("keydown", this.onDocKey);
     clearInterval(this.poll);
+    clearTimeout(this.searchTimer);
     window.removeEventListener("nk:personal", this.onPersonal);
     if (this.unsubscribeLocale) this.unsubscribeLocale();
     if (this.unsubscribe) this.unsubscribe();
@@ -233,12 +243,13 @@ class HeaderLogic extends DCLogic {
     const hrefOf = (x) => getWorkUrl(x) || `/explorar?q=${encodeURIComponent(x.title)}`;
     let found = [],
       trending = false;
-    if (open && this.catalog) {
-      if (hasQ) found = this.search(q);
+    // Enquanto o termo novo não volta do servidor, mantém os resultados anteriores na tela.
+    const resultsCurrent = !!this.results && this.results.q === this.norm(q);
+    if (open) {
+      if (hasQ) found = this.results ? this.results.items : [];
       else {
         // "Em alta" segue o idioma do site; a busca por texto mostra tudo, com o idioma no texto.
-        const showcase = showcaseLanguage(this.langSummary, getLocale());
-        found = this.catalog.filter((x) => availableIn(x, showcase)).sort((a, b) => b.pop - a.pop).slice(0, 5);
+        found = this.trending || [];
         trending = true;
       }
     }
@@ -279,10 +290,13 @@ class HeaderLogic extends DCLogic {
       searchBg: open ? "#1A1714" : "rgba(23,20,17,.55)",
       searchIcon: open ? "#DBAF57" : "#B7B1A4",
       onFocus: () => {
-        this.loadCatalog();
+        this.loadTrending();
         this.setState({ open: true, userOpen: false });
       },
-      onQ: (e) => this.setState({ q: e.target.value, open: true, sel: -1 }),
+      onQ: (e) => {
+        this.searchServer(e.target.value);
+        this.setState({ q: e.target.value, open: true, sel: -1 });
+      },
       clearQ: () => {
         this.setState({ q: "", sel: -1 });
         this.inputRef.current && this.inputRef.current.focus();
@@ -308,7 +322,7 @@ class HeaderLogic extends DCLogic {
         ? { ...rowOf(topX), img: topX.banner || topX.cover, border: sel === 0 ? "#DBAF57" : "rgba(219,175,87,.25)" }
         : {},
       groups,
-      noResults: open && hasQ && !!this.catalog && found.length === 0,
+      noResults: open && hasQ && resultsCurrent && found.length === 0,
       allHref,
       loggedIn,
       guest: !loggedIn,

@@ -150,8 +150,8 @@ class MediaIntegrationTest {
         mvc.perform(get("/api/catalog/works/" + animeId)).andExpect(status().isNotFound());
         mvc.perform(get("/api/catalog/animes/" + slug)).andExpect(status().isNotFound());
         assertThat(body(mvc.perform(get("/api/catalog/search").param("q", slug))).size()).isZero();
-        assertThat(body(mvc.perform(get("/api/catalog/all"))).findValues("id").stream()
-                .map(JsonNode::asLong)).doesNotContain(animeId, mangaId);
+        assertThat(body(mvc.perform(get("/api/catalog/explore").param("q", slug))).path("items").findValues("id")
+                .stream().map(JsonNode::asLong)).doesNotContain(animeId, mangaId);
         assertThat(body(mvc.perform(get("/api/v1/seasons/" + season + "/episodes"))).size()).isZero();
         mvc.perform(get("/api/v1/episodes/" + ep1 + "/source")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/chapters/" + ch1 + "/source")).andExpect(status().isNotFound());
