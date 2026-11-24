@@ -75,7 +75,12 @@ class CanonicalEpisodeIntegrationTest {
 
         runSushi();
         assertThat(episodes()).as("só o episódio 4 é novo").isEqualTo(4);
-        assertThat(seasons()).as("nenhuma temporada criada pela numeração do Sushi").isEqualTo(1);
+        // O episódio novo entra na temporada que o Sushi indica; o 3 continua onde estava.
+        assertThat(jdbc.sql("""
+                SELECT se.sort_position FROM episode e JOIN season se ON se.id=e.season_id
+                WHERE se.work_id=? AND e.absolute_number=4""").param(work).query(BigDecimal.class).single())
+                .isEqualByComparingTo("2");
+        assertThat(seasons()).isEqualTo(2);
         assertThat(absoluteCopies()).isZero();
         assertThat(sushiSourcesOn(3)).isEqualTo(1);
         long sources = jdbc.sql("""

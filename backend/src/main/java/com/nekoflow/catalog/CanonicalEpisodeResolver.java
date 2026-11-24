@@ -50,15 +50,6 @@ public class CanonicalEpisodeResolver {
                 .params(workId, number).query(UUID.class).optional();
     }
 
-    /** Temporada onde entra um episódio absoluto novo: a que tem o episódio anterior. */
-    public Optional<UUID> seasonForAbsolute(long workId, BigDecimal number) {
-        return jdbc.sql("""
-                SELECT e.season_id FROM episode e JOIN season se ON se.id = e.season_id
-                WHERE se.work_id = ? AND se.kind = 'SEASON' AND e.absolute_number < ?
-                ORDER BY e.absolute_number DESC, se.sort_position LIMIT 1""")
-                .params(workId, number).query(UUID.class).optional();
-    }
-
     /**
      * A temporada do NekoFlow conta em número absoluto? Sim se for a primeira da obra ou
      * se os episódios dela não recomeçam em 1 (mesma regra do backfill da V41).

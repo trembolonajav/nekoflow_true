@@ -261,20 +261,19 @@ public class SushiAnimesArchiveSyncService {
                         WHERE id=?""")
                         .params(limit(episodeTitle, 200), duration, thumbnail, source.url(), episodeId).update();
             } else {
-                UUID seasonId = absolute ? episodes.seasonForAbsolute(workId, position).orElse(null) : null;
-                if (seasonId == null) {
-                    seasonId = jdbc.sql("""
-                            INSERT INTO season(work_id,title,display_number,sort_position,visibility)
-                            VALUES (?,?,?,?, 'PUBLISHED')
-                            ON CONFLICT(work_id,sort_position) DO UPDATE SET visibility='PUBLISHED'
-                              WHERE season.kind='SEASON'
-                            RETURNING id
-                            """).params(workId, "Temporada " + source.season(), String.valueOf(source.season()),
-                                    BigDecimal.valueOf(source.season())).query(UUID.class).optional()
-                            // Arco do NekoFlow na mesma posição: nunca recebe episódios; a obra vai para revisão.
-                            .orElseThrow(() -> new IllegalStateException("Temporada " + source.season()
-                                    + " do Sushi cai num arco do NekoFlow; vincular a temporada manualmente."));
-                }
+                // Episódio novo entra na temporada que o Sushi indica (decisão editorial: as
+                // temporadas do provedor organizam a série; o número absoluto evita cópias).
+                UUID seasonId = jdbc.sql("""
+                        INSERT INTO season(work_id,title,display_number,sort_position,visibility)
+                        VALUES (?,?,?,?, 'PUBLISHED')
+                        ON CONFLICT(work_id,sort_position) DO UPDATE SET visibility='PUBLISHED'
+                          WHERE season.kind='SEASON'
+                        RETURNING id
+                        """).params(workId, "Temporada " + source.season(), String.valueOf(source.season()),
+                                BigDecimal.valueOf(source.season())).query(UUID.class).optional()
+                        // Arco do NekoFlow na mesma posição: nunca recebe episódios; a obra vai para revisão.
+                        .orElseThrow(() -> new IllegalStateException("Temporada " + source.season()
+                                + " do Sushi cai num arco do NekoFlow; vincular a temporada manualmente."));
                 episodeId = jdbc.sql("""
                         INSERT INTO episode(season_id,title,display_number,sort_position,duration_seconds,
                                             availability,thumbnail_url,source_page_url,absolute_number)

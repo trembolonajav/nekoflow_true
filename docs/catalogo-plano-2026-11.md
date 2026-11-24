@@ -260,6 +260,14 @@ dry-run antes de gravar e registro do que foi alterado.
 >   - As temporadas 2–23 viraram **arcos** (`kind='ARC'`, faixa absoluta).
 >     Elas não aparecem como temporadas na API; o filtro por arco no frontend
 >     ainda não foi feito.
+> - **Atualização (24/11):** decisão revista — **temporadas em vez de arcos**.
+>   - `tools/resplit_seasons_from_sushi.sh` dividiu One Piece em **23
+>     temporadas** (1–61, 62–77, … 1156–1202) e Hunter×Hunter em 3 (1–62,
+>     63–136, 137–148), usando a temporada que a URL do Sushi traz.
+>   - O episódio só muda de temporada: id, fontes e progresso continuam.
+>   - Episódio novo do Sushi entra na temporada que o Sushi indica, sem criar
+>     cópia.
+>   - Obras só com fonte FIB não informam temporada e continuam como estão.
 > - **Hunter×Hunter:** 30 cópias removidas (148 episódios).
 > - **Hotel Inhumans:** 2 cópias removidas; a temporada duplicada virou
 >   rascunho.
