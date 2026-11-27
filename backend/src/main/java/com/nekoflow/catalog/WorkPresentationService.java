@@ -143,16 +143,24 @@ public class WorkPresentationService {
                            COALESCE(e.thumbnail_url, w.banner, se.poster_url, w.cover,
                                     '/assets/nekoflow-logo.png'), e.original_air_date,
                            EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                                   AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                               AND mp.registry_code='sushi-animes')
                                    AND (es.available_from IS NULL OR es.available_from <= now())
                                    AND (es.available_until IS NULL OR es.available_until > now())) AS available,
                            EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                                   AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                               AND mp.registry_code='sushi-animes')
                                    AND es.source_type IN ('HLS','MP4','DASH')) AS playable,
                            (SELECT string_agg(DISTINCT es.audio_language, ',' ORDER BY es.audio_language)
                             FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                              AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                          AND mp.registry_code='sushi-animes')
                               AND NULLIF(es.audio_language,'') IS NOT NULL) AS audio_languages,
                            -- Legenda só de fontes com áudio original: fonte dublada não "tem legenda".
                            (SELECT string_agg(DISTINCT es.language, ',' ORDER BY es.language)
                             FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                              AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                          AND mp.registry_code='sushi-animes')
                               AND NULLIF(es.language,'') IS NOT NULL
                               AND (es.audio_language IS NULL OR es.audio_language IN ('ja','multi'))) AS subtitle_languages
                     FROM episode e
@@ -360,8 +368,9 @@ public class WorkPresentationService {
                            (EXISTS (SELECT 1 FROM chapter_import i WHERE i.chapter_id = c.id AND i.edition_id = c.edition_id
                                     AND i.status = 'PUBLISHED')
                             OR EXISTS (SELECT 1 FROM chapter_source s WHERE s.chapter_id=c.id AND s.enabled
-                                       AND s.provider IN ('Manga Livre','WeebCentral English'))) AS readable,
+                                       AND s.provider = 'Manga Livre')) AS readable,
                            (SELECT s.source_url FROM chapter_source s WHERE s.chapter_id = c.id AND s.enabled
+                              AND s.provider = 'Manga Livre'
                             ORDER BY s.created_at LIMIT 1) AS external_url
                     FROM chapter c LEFT JOIN volume v ON v.id = c.volume_id
                     WHERE c.edition_id = ? ORDER BY c.sort_position""")
@@ -690,7 +699,9 @@ public class WorkPresentationService {
         return jdbc.sql("""
                 SELECT e.id FROM episode e JOIN season s ON s.id = e.season_id
                 WHERE s.work_id = ? AND s.visibility = 'PUBLISHED'
-                  AND EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled)
+                  AND EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
+                              AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                          AND mp.registry_code='sushi-animes'))
                 ORDER BY s.sort_position, e.sort_position LIMIT 1""")
                 .param(workId).query(UUID.class).optional().map(id -> "/player?episode=" + id).orElse(fallback);
     }
@@ -742,7 +753,9 @@ public class WorkPresentationService {
         List<String> langs = jdbc.sql("""
                 SELECT DISTINCT es.audio_language FROM episode_source es JOIN episode e ON e.id = es.episode_id
                 JOIN season s ON s.id = e.season_id
-                WHERE s.work_id = ? AND es.enabled AND es.audio_language IS NOT NULL""")
+                WHERE s.work_id = ? AND es.enabled AND es.audio_language IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                              AND mp.registry_code='sushi-animes')""")
                 .param(workId).query(String.class).list();
         return langs.isEmpty() ? null : String.join(", ", langs.stream().map(WorkPresentationService::languageName).toList());
     }

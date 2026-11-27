@@ -1,10 +1,12 @@
 package com.nekoflow.catalog;
 
+import com.nekoflow.catalog.authority.CatalogAuthorityService;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -13,13 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
 /** Aplica regras reversíveis de apresentação e remove falsos previews do catálogo. */
 @Component
 @Order(6)
+@ConditionalOnProperty(name = "nekoflow.startup.catalog-writes-enabled", havingValue = "true")
 public class CatalogIntegritySeeder implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CatalogIntegritySeeder.class);
     private final JdbcClient jdbc;
+    private final CatalogAuthorityService authority;
 
-    public CatalogIntegritySeeder(JdbcClient jdbc) {
+    public CatalogIntegritySeeder(JdbcClient jdbc, CatalogAuthorityService authority) {
         this.jdbc = jdbc;
+        this.authority = authority;
     }
 
     @Override
@@ -36,9 +41,7 @@ public class CatalogIntegritySeeder implements ApplicationRunner {
                     INSERT INTO work_title(work_id,title,title_norm,title_type,language)
                     VALUES (?,?,lower(?),'ALIAS','ja-Latn') ON CONFLICT DO NOTHING""")
                     .params(current.id(), current.title(), current.title()).update();
-            jdbc.sql("UPDATE work SET title=?,updated_at=now() WHERE id=?")
-                    .params(canonical, current.id()).update();
-            normalized++;
+            if (authority.applyMaintenanceTitle(current.id(), canonical)) normalized++;
         }
         int falsePreviews = jdbc.sql("""
                 UPDATE episode e SET thumbnail_url=NULL

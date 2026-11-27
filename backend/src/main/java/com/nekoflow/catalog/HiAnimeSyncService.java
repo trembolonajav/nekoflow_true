@@ -19,12 +19,14 @@ import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /** Descobre deltas do HiAnime a cada quinze minutos e publica vínculos confirmados. */
 @Service
+@ConditionalOnProperty(name = "nekoflow.hianime.quarantine-released", havingValue = "true")
 public class HiAnimeSyncService {
     private static final Logger log = LoggerFactory.getLogger(HiAnimeSyncService.class);
     private final JdbcClient jdbc;
@@ -45,7 +47,7 @@ public class HiAnimeSyncService {
 
     public HiAnimeSyncService(JdbcClient jdbc, ObjectMapper mapper, HiAnimeApiClient api,
                               HiAnimeSyncImporter importer, CanonicalEpisodeResolver episodes,
-                              @Value("${nekoflow.hianime.enabled:true}") boolean enabled,
+                              @Value("${nekoflow.hianime.enabled:false}") boolean enabled,
                               @Value("${nekoflow.hianime.recent-pages:2}") int recentPages,
                               @Value("${nekoflow.hianime.full-scan-batch:50}") int fullScanBatch,
                               @Value("${nekoflow.hianime.sync-interval-ms:900000}") long intervalMs) {

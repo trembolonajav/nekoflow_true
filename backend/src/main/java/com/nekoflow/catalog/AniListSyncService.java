@@ -1,6 +1,7 @@
 package com.nekoflow.catalog;
 
 import com.nekoflow.auth.CurrentUser;
+import com.nekoflow.catalog.authority.CatalogAuthorityService;
 import com.nekoflow.progress.ProgressException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,12 +34,17 @@ public class AniListSyncService {
 
     private final JdbcClient jdbc;
     private final AniListClient client;
+    private final CatalogAuthorityService authority;
+    private final AniListUsagePolicy usagePolicy;
     private final boolean syncOnBoot;
 
-    public AniListSyncService(JdbcClient jdbc, AniListClient client,
-                              @Value("${nekoflow.anilist.sync-on-boot:true}") boolean syncOnBoot) {
+    public AniListSyncService(JdbcClient jdbc, AniListClient client, CatalogAuthorityService authority,
+                              AniListUsagePolicy usagePolicy,
+                              @Value("${nekoflow.anilist.sync-on-boot:false}") boolean syncOnBoot) {
         this.jdbc = jdbc;
         this.client = client;
+        this.authority = authority;
+        this.usagePolicy = usagePolicy;
         this.syncOnBoot = syncOnBoot;
     }
 
@@ -65,6 +71,10 @@ public class AniListSyncService {
     }
 
     synchronized void syncPending() {
+        if (!usagePolicy.catalogIngestionApproved()) {
+            log.info("Sincronização AniList bloqueada: autorização de uso do catálogo ainda não confirmada.");
+            return;
+        }
         List<Long> pending = jdbc.sql("""
                 SELECT w.id FROM work w
                 LEFT JOIN work_anilist_snapshot s ON s.work_id = w.id
@@ -76,7 +86,7 @@ public class AniListSyncService {
         for (Long id : pending) {
             try {
                 sync(id, null);
-                Thread.sleep(1500); // respeita o limite de requisições do AniList
+                Thread.sleep(2200); // margem abaixo do limite degradado de 30 requisições/minuto
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -88,6 +98,7 @@ public class AniListSyncService {
     }
 
     public Map<String, Object> syncFromAdmin(long workId) {
+        usagePolicy.requireCatalogIngestionApproved();
         try {
             return sync(workId, CurrentUser.id());
         } catch (ProgressException e) {
@@ -117,22 +128,13 @@ public class AniListSyncService {
         if (s.text() == null) {
             s = inheritedPrequelSynopsis(media.raw());
         }
-        String before = jdbc.sql("SELECT jsonb_build_object('synopsis', synopsis_full, 'banner', banner)::text FROM work WHERE id = ?")
+        String before = jdbc.sql("SELECT jsonb_build_object('title',title,'synopsis',synopsis_full,'banner',banner)::text FROM work WHERE id = ?")
                 .param(workId).query(String.class).single();
-        jdbc.sql("""
-                UPDATE work SET title = COALESCE(CAST(? AS text), title),
-                                synopsis_full = COALESCE(synopsis_full, CAST(? AS text)),
-                                synopsis_source = CASE WHEN synopsis_full IS NULL AND CAST(? AS text) IS NOT NULL
-                                                       THEN ? ELSE synopsis_source END,
-                                synopsis_language = CASE WHEN synopsis_full IS NULL AND CAST(? AS text) IS NOT NULL
-                                                         THEN 'en' ELSE synopsis_language END,
-                                banner = COALESCE(banner, CAST(? AS text)),
-                                popularity = COALESCE(CAST(? AS integer), popularity),
-                                anilist_synced_at = now(), updated_at = now()
-                WHERE id = ?""")
-                .params(displayTitle, s.text(), s.text(), s.attribution(), s.text(), media.bannerImage(),
-                        media.raw().path("popularity").isNumber() ? media.raw().path("popularity").asInt() : null, workId)
-                .update();
+        CatalogAuthorityService.PatchResult authorityResult = authority.applyAniListWorkPatch(
+                workId, actorId, new CatalogAuthorityService.AniListWorkPatch(
+                        displayTitle, s.text(), s.attribution(), s.text() == null ? null : "en",
+                        media.bannerImage(), media.raw().path("popularity").isNumber()
+                                ? media.raw().path("popularity").asInt() : null));
         if (s.text() != null) {
             jdbc.sql("""
                     INSERT INTO work_translation(work_id,language,synopsis_full,source,updated_at)
@@ -157,7 +159,7 @@ public class AniListSyncService {
                 ON CONFLICT (work_id) DO UPDATE SET anilist_id = EXCLUDED.anilist_id, payload = EXCLUDED.payload,
                                                     fetched_at = now()""")
                 .params(workId, anilistId, media.raw() == null ? "{}" : media.raw().toString()).update();
-        String after = jdbc.sql("SELECT jsonb_build_object('synopsis', synopsis_full, 'banner', banner)::text FROM work WHERE id = ?")
+        String after = jdbc.sql("SELECT jsonb_build_object('title',title,'synopsis',synopsis_full,'banner',banner)::text FROM work WHERE id = ?")
                 .param(workId).query(String.class).single();
         jdbc.sql("""
                 INSERT INTO catalog_audit_event (actor_id, work_id, action, before_data, after_data)
@@ -170,6 +172,8 @@ public class AniListSyncService {
         out.put("synopsis", s.text());
         out.put("synopsisSource", s.attribution());
         out.put("banner", media.bannerImage());
+        out.put("authorityAppliedFields", authorityResult.appliedFields());
+        out.put("authorityBlockedFields", authorityResult.blockedFields());
         return out;
     }
 

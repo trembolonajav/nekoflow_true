@@ -12,12 +12,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/catalog/mangalivre")
 public class MangaLivreCatalogSyncController {
     private final MangaLivreCatalogSyncService sync;
-    private final MangaLivreArchiveSyncService archive;
+    private final MangaLivreCatalogBatchSyncService batch;
 
     public MangaLivreCatalogSyncController(MangaLivreCatalogSyncService sync,
-                                           MangaLivreArchiveSyncService archive) {
+                                           MangaLivreCatalogBatchSyncService batch) {
         this.sync = sync;
-        this.archive = archive;
+        this.batch = batch;
     }
 
     @PostMapping("/{slug}/sync")
@@ -25,13 +25,14 @@ public class MangaLivreCatalogSyncController {
         return sync.sync(slug, CurrentUser.id());
     }
 
-    @PostMapping("/archive/sync")
-    public Map<String, Object> syncArchive() {
-        return archive.start(CurrentUser.id());
+    @PostMapping("/batch/start")
+    public Map<String, Object> startBatch() {
+        return batch.start(CurrentUser.id());
     }
 
-    @org.springframework.web.bind.annotation.GetMapping("/archive/status")
-    public Map<String, Object> archiveStatus() {
-        return archive.status();
+    @org.springframework.web.bind.annotation.GetMapping("/batch/status")
+    public Map<String, Object> batchStatus() {
+        return batch.status();
     }
+
 }

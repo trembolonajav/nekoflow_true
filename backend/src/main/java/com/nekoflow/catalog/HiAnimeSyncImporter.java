@@ -16,12 +16,14 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Publica um candidato já descoberto usando somente hosts autorizados. */
 @Service
+@ConditionalOnProperty(name = "nekoflow.hianime.quarantine-released", havingValue = "true")
 public class HiAnimeSyncImporter {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;

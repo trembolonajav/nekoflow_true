@@ -20,10 +20,12 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /** Cliente dos endpoints públicos usados pelo próprio site HiAnime. */
 @Component
+@ConditionalOnProperty(name = "nekoflow.hianime.quarantine-released", havingValue = "true")
 public class HiAnimeApiClient {
     private static final Pattern NUMERIC_ID = Pattern.compile("-(\\d+)$");
     public record RecentAnime(String id, String title) {}

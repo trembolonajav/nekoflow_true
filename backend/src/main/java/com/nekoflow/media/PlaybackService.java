@@ -167,7 +167,7 @@ public class PlaybackService {
                 WHERE es.episode_id = ? AND es.enabled
                   AND (es.available_from IS NULL OR es.available_from <= now())
                   AND (es.available_until IS NULL OR es.available_until > now())
-                  AND (pr.code IS NULL OR pr.enabled)
+                  AND (pr.code IS NULL OR (pr.enabled AND pr.code='sushi-animes'))
                 ORDER BY COALESCE(pr.editorial_priority,100),es.priority,es.created_at""")
                 .param(episodeId)
                 .query(PlaybackService::source)
@@ -255,14 +255,16 @@ public class PlaybackService {
                                AND (es.provider_id IS NULL OR EXISTS (
                                    SELECT 1 FROM media_provider mp
                                    LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
-                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)))
+                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)
+                                     AND (pr.code IS NULL OR pr.code='sushi-animes')))
                                AND (es.available_from IS NULL OR es.available_from <= now())
                                AND (es.available_until IS NULL OR es.available_until > now())) AS playable,
                        EXISTS (SELECT 1 FROM episode_source es WHERE es.episode_id = e.id AND es.enabled
                                AND (es.provider_id IS NULL OR EXISTS (
                                    SELECT 1 FROM media_provider mp
                                    LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
-                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)))
+                                   WHERE mp.id=es.provider_id AND mp.enabled AND COALESCE(pr.enabled,true)
+                                     AND (pr.code IS NULL OR pr.code='sushi-animes')))
                                AND (es.available_from IS NULL OR es.available_from <= now())
                                AND (es.available_until IS NULL OR es.available_until > now())) AS available,
                        e.thumbnail_url

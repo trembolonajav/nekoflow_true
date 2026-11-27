@@ -70,6 +70,17 @@ query ($page: Int!, $from: FuzzyDateInt!, $to: FuzzyDateInt!) {
 }
 """
 
+# Complementa o intervalo com séries iniciadas antes dele, mas ainda em exibição
+# ou encerradas dentro do período. Esses lançamentos são contexto editorial válido.
+OVERLAP_QUERY = QUERY.replace(
+    "startDate_greater: $from\n      startDate_lesser: $to",
+    "startDate_lesser: $to\n      endDate_greater: $from",
+)
+RELEASING_BEFORE_QUERY = QUERY.replace(
+    "startDate_greater: $from\n      startDate_lesser: $to",
+    "startDate_lesser: $to\n      status: RELEASING",
+).replace("$from: FuzzyDateInt!, ", "")
+
 
 def fuzzy(value: date) -> int:
     return value.year * 10000 + value.month * 100 + value.day
@@ -93,15 +104,8 @@ def windows(first: date, last: date):
         cursor = boundary
 
 
-def request_page(page: int, first: date, last: date) -> dict:
-    # Os filtros sao estritos, portanto usamos um dia antes/depois para incluir
-    # exatamente as extremidades solicitadas.
-    variables = {
-        "page": page,
-        "from": fuzzy(date.fromordinal(first.toordinal() - 1)),
-        "to": fuzzy(date.fromordinal(last.toordinal() + 1)),
-    }
-    payload = json.dumps({"query": QUERY, "variables": variables}).encode()
+def request_query(query: str, variables: dict) -> dict:
+    payload = json.dumps({"query": query, "variables": variables}).encode()
     request = urllib.request.Request(
         ENDPOINT,
         data=payload,
@@ -129,6 +133,48 @@ def request_page(page: int, first: date, last: date) -> dict:
                 raise
             time.sleep(min(2 ** attempt, 30))
     raise RuntimeError("AniList nao respondeu apos as tentativas configuradas")
+
+
+def request_page(page: int, first: date, last: date) -> dict:
+    # Os filtros sao estritos, portanto usamos um dia antes/depois para incluir
+    # exatamente as extremidades solicitadas.
+    return request_query(QUERY, {
+        "page": page,
+        "from": fuzzy(date.fromordinal(first.toordinal() - 1)),
+        "to": fuzzy(date.fromordinal(last.toordinal() + 1)),
+    })
+
+
+def collect_prior_overlap(first: date) -> tuple[list[dict], list[dict]]:
+    by_id: dict[int, dict] = {}
+    batches: list[dict] = []
+    queries = [
+        ("prior-ended-in-scope", OVERLAP_QUERY,
+         fuzzy(date.fromordinal(first.toordinal() - 1))),
+        ("prior-still-releasing", RELEASING_BEFORE_QUERY, 10000101),
+    ]
+    for label, query, lower_bound in queries:
+        page_number = 1
+        received = 0
+        while True:
+            page = request_query(query, {
+                "page": page_number,
+                "from": lower_bound,
+                "to": fuzzy(first),
+            })
+            media = page.get("media") or []
+            for item in media:
+                by_id[int(item["id"])] = item
+            received += len(media)
+            print(f"{label} pagina {page_number}: {received}/{page['pageInfo'].get('total')}",
+                  file=sys.stderr, flush=True)
+            if not page["pageInfo"].get("hasNextPage"):
+                break
+            page_number += 1
+            time.sleep(2.1)
+        batches.append({"kind": label, "received": received})
+        time.sleep(2.1)
+    return list(by_id.values()), batches
 
 
 def collect(first: date, last: date) -> tuple[list[dict], list[dict]]:
@@ -162,6 +208,10 @@ def collect(first: date, last: date) -> tuple[list[dict], list[dict]]:
             }
         )
         time.sleep(2.1)
+    overlap, overlap_batches = collect_prior_overlap(first)
+    for item in overlap:
+        by_id[int(item["id"])] = item
+    batches.extend(overlap_batches)
     return sorted(by_id.values(), key=lambda item: item["id"]), batches
 
 

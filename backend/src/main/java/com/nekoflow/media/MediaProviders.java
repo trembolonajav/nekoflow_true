@@ -34,6 +34,7 @@ public class MediaProviders {
         return jdbc.sql("""
                 SELECT mp.id,mp.code,mp.name,mp.media_kind,mp.allowed_hosts,
                        mp.enabled AND COALESCE(pr.enabled,true)
+                         AND (pr.code IS NULL OR pr.code IN ('sushi-animes','mangalivre'))
                 FROM media_provider mp LEFT JOIN provider_registry pr ON pr.code=mp.registry_code
                 WHERE mp.id = ?
                 """)

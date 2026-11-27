@@ -15,6 +15,7 @@ import com.nekoflow.auth.AccountStatus;
 import com.nekoflow.auth.NekoPrincipal;
 import com.nekoflow.auth.Role;
 import com.nekoflow.auth.UserRepository;
+import com.nekoflow.support.IntegrationPostgres;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -24,22 +25,21 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Protocolo 05 ponta a ponta contra um PostgreSQL descartável (Flyway aplica V1–V8).
@@ -47,13 +47,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost"})
 @AutoConfigureMockMvc
-@Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class LibraryProgressIntegrationTest {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static IntegrationPostgres postgres;
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
+        postgres = IntegrationPostgres.configure(registry);
+    }
+    @AfterAll static void stopDatabase() { postgres.close(); }
 
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;

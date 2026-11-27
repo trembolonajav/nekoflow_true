@@ -1,6 +1,8 @@
 node_modules/
 dist/
 target/
+# Lockfile vazio criado por npm no diretório raiz; o frontend possui lockfile próprio.
+/package-lock.json
 .env
 *.log
 .idea/

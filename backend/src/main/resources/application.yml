@@ -11,6 +11,14 @@ server:
         secure: ${SESSION_COOKIE_SECURE:false}
 
 nekoflow:
+  scheduling:
+    enabled: ${NEKOFLOW_SCHEDULING_ENABLED:true}
+  startup:
+    # Boot seguro: inicializar serviços não importa nem normaliza o catálogo.
+    catalog-writes-enabled: ${CATALOG_STARTUP_WRITES_ENABLED:false}
+  # HiAnime permanece preservado no código, mas em quarentena arquitetural.
+  hianime-snapshot-import:
+    enabled: false
   sushi-animes:
     enabled: ${SUSHI_ANIMES_ENABLED:true}
     origin: ${SUSHI_ANIMES_ORIGIN:https://sushianimes.com.br}
@@ -35,9 +43,16 @@ nekoflow:
     url-ttl-seconds: ${MEDIA_URL_TTL_SECONDS:3600}
     public-prefix: /media
   anilist:
-    sync-on-boot: ${ANILIST_SYNC_ON_BOOT:true}
+    # Opt-in inativo por padrão; a policy ainda exige declaração e banco isolado.
+    catalog-ingestion-approved: ${ANILIST_CATALOG_INGESTION_APPROVED:false}
+    sync-on-boot: ${ANILIST_SYNC_ON_BOOT:false}
+  licensing:
+    # A referência não contém contrato, assinatura, valor ou cláusula confidencial.
+    operator-attestation-reference: ${NEKOFLOW_LICENSE_ATTESTATION_REFERENCE:}
+    isolated-rebuild-enabled: ${NEKOFLOW_LICENSED_INGESTION_ISOLATED:false}
   hianime:
-    enabled: ${HIANIME_SYNC_ENABLED:true}
+    quarantine-released: false
+    enabled: false
     origin: ${HIANIME_ORIGIN:https://hianime.fm}
     sync-interval-ms: ${HIANIME_SYNC_INTERVAL_MS:900000}
     initial-delay-ms: ${HIANIME_SYNC_INITIAL_DELAY_MS:90000}
@@ -46,28 +61,12 @@ nekoflow:
     full-scan-batch: ${HIANIME_SYNC_FULL_SCAN_BATCH:50}
     request-timeout-seconds: ${HIANIME_API_TIMEOUT_SECONDS:20}
   mangalivre:
+    # Opt-in inativo por padrão; a policy ainda exige declaração e banco isolado.
+    catalog-ingestion-approved: ${MANGALIVRE_CATALOG_INGESTION_APPROVED:false}
     enabled: ${MANGALIVRE_ENABLED:true}
     origin: ${MANGALIVRE_ORIGIN:https://mangalivre.blog}
     request-timeout-seconds: ${MANGALIVRE_API_TIMEOUT_SECONDS:20}
     cache-ttl-seconds: ${MANGALIVRE_CACHE_TTL_SECONDS:120}
-  # Adaptador separado: todo o conteúdo deste provedor está em inglês.
-  weebcentral-en:
-    enabled: ${WEEBCENTRAL_EN_ENABLED:true}
-    origin: ${WEEBCENTRAL_EN_ORIGIN:https://weebcentral.com}
-    request-timeout-seconds: ${WEEBCENTRAL_EN_API_TIMEOUT_SECONDS:20}
-    cache-ttl-seconds: ${WEEBCENTRAL_EN_CACHE_TTL_SECONDS:120}
-  # APIs normalizadas de leitura. TiaManhwa e Comix são integrações não oficiais;
-  # ManhwaBuddy está identificado como parceria autorizada no inventário administrativo.
-  reading-providers:
-    request-timeout-seconds: ${READING_PROVIDERS_TIMEOUT_SECONDS:20}
-    cache-ttl-seconds: ${READING_PROVIDERS_CACHE_TTL_SECONDS:120}
-    tiamanhwa-origin: ${TIAMANHWA_ORIGIN:https://tiamanhwa.com}
-    comix-origin: ${COMIX_ORIGIN:https://comix.to}
-    manhwabuddy-origin: ${MANHWABUDDY_ORIGIN:https://manhwabuddy.com}
-    tiamanhwa-fetcher-url: ${TIAMANHWA_FETCHER_URL:}
-    tiamanhwa-fetcher-secret: ${TIA_FETCHER_SECRET:}
-    comix-fetcher-url: ${COMIX_FETCHER_URL:}
-    comix-fetcher-secret: ${COMIX_FETCHER_SECRET:}
 
 spring:
   application:

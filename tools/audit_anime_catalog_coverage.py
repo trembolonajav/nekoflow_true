@@ -24,7 +24,7 @@ FORMAT_ACCEPTED = {
     "SPECIAL": {"SPECIAL"},
     "MUSIC": {"SPECIAL"},
 }
-SOURCE_PROVIDERS = {"FIBANIME", "HIANIME", "HIANIME_API", "SUSHI_ANIMES"}
+SOURCE_PROVIDERS = {"SUSHI_ANIMES"}
 
 
 def key(value: str | None) -> str:

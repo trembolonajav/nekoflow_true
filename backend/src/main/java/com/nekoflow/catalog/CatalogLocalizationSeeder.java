@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Aplica o snapshot auditado criado por tools/catalog_localization_pipeline.py. */
 @Component
 @Order(5)
+@ConditionalOnProperty(name = "nekoflow.startup.catalog-writes-enabled", havingValue = "true")
 public class CatalogLocalizationSeeder implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CatalogLocalizationSeeder.class);

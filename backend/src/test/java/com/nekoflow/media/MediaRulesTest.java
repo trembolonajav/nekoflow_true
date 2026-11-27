@@ -86,12 +86,4 @@ class MediaRulesTest {
         assertThat(ReaderService.chapterSlug("https://mangalivre.blog/capitulo/../admin")).isNull();
     }
 
-    @Test
-    void weebCentralChapterIdIsExtractedWithoutAcceptingArbitraryPaths() {
-        assertThat(ReaderService.weebCentralChapterId(
-                "https://weebcentral.com/chapters/01J76XYWSM8ZJ49XB2V51HC9J4"))
-                .isEqualTo("01J76XYWSM8ZJ49XB2V51HC9J4");
-        assertThat(ReaderService.weebCentralChapterId("https://weebcentral.com/series/random")).isNull();
-        assertThat(ReaderService.weebCentralChapterId("javascript:alert(1)")).isNull();
-    }
 }

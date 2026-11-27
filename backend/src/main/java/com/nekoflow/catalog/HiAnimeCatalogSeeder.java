@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,6 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 /** Aplica o snapshot sazonal gerado por tools/import_hianime_season_csv.py. */
 @Component
 @Order(4)
+@ConditionalOnProperty(name = {
+        "nekoflow.hianime.quarantine-released",
+        "nekoflow.hianime-snapshot-import.enabled"
+}, havingValue = "true")
 public class HiAnimeCatalogSeeder implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(HiAnimeCatalogSeeder.class);

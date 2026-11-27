@@ -17,6 +17,7 @@ import com.nekoflow.auth.AccountStatus;
 import com.nekoflow.auth.NekoPrincipal;
 import com.nekoflow.auth.Role;
 import com.nekoflow.auth.UserRepository;
+import com.nekoflow.support.IntegrationPostgres;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.UUID;
@@ -24,23 +25,22 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Protocolo 06 em PostgreSQL isolado: fontes autorizadas, acesso, manifesto de leitura,
@@ -49,13 +49,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost",
         "nekoflow.media.storage-dir=target/test-media"})
 @AutoConfigureMockMvc
-@Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class MediaIntegrationTest {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static IntegrationPostgres postgres;
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
+        postgres = IntegrationPostgres.configure(registry);
+    }
+    @AfterAll static void stopDatabase() { postgres.close(); }
 
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
@@ -163,17 +164,17 @@ class MediaIntegrationTest {
     }
 
     @Test
-    void providerRegistryChangesSourcePreferenceWithoutChangingThePlayer() throws Exception {
-        jdbc.sql("UPDATE media_provider SET registry_code='fib-anime' WHERE id=?").param(videoProvider).update();
+    void hianimeCannotBeEnabledWhileQuarantined() throws Exception {
+        jdbc.sql("UPDATE media_provider SET registry_code='sushi-animes' WHERE id=?").param(videoProvider).update();
         UUID alternativeProvider = provider("ALT_" + UUID.randomUUID(), "VIDEO", "video.example.test");
         jdbc.sql("UPDATE media_provider SET registry_code='hianime' WHERE id=?")
                 .param(alternativeProvider).update();
-        UUID alternative = source(ep1, "HLS", "https://video.example.test/ep1-alt/index.m3u8",
+        source(ep1, "HLS", "https://video.example.test/ep1-alt/index.m3u8",
                 alternativeProvider, 1, true);
 
         JsonNode before = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
         assertThat(before.path("sources").get(0).path("id").asText()).isEqualTo(hls1.toString());
-        assertThat(before.path("sources").get(0).path("providerPriority").asInt()).isEqualTo(10);
+        assertThat(before.path("sources").get(0).path("providerPriority").asInt()).isEqualTo(20);
 
         mvc.perform(put("/api/admin/providers/hianime").with(editor).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -182,22 +183,16 @@ class MediaIntegrationTest {
         mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"editorialPriority\":5,\"enabled\":true}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.editorialPriority").value(5));
+                .andExpect(status().isConflict());
         JsonNode after = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
-        assertThat(after.path("sources").get(0).path("id").asText()).isEqualTo(alternative.toString());
+        assertThat(after.path("sources").get(0).path("id").asText()).isEqualTo(hls1.toString());
 
         mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"editorialPriority\":5,\"enabled\":false}"))
                 .andExpect(status().isOk());
         JsonNode disabled = body(mvc.perform(get("/api/v1/episodes/" + ep1 + "/playback")));
-        assertThat(disabled.path("sources").findValuesAsText("id")).doesNotContain(alternative.toString());
-
-        mvc.perform(put("/api/admin/providers/hianime").with(admin).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"editorialPriority\":30,\"enabled\":true}"))
-                .andExpect(status().isOk());
+        assertThat(disabled.path("sources").get(0).path("id").asText()).isEqualTo(hls1.toString());
     }
 
     @Test
@@ -324,6 +319,9 @@ class MediaIntegrationTest {
     void manifestServesOnlyThePublishedBatchInEditorialOrder() throws Exception {
         UUID imp = providerImport(ch1, "PUBLISHED", 3);
         providerImport(ch2, "READY", 2); // pronto, mas não publicado
+        // A navegação pública só considera a fonte de leitura mantida após o reset.
+        jdbc.sql("UPDATE chapter_source SET provider = 'Manga Livre' WHERE chapter_id = ?")
+                .param(ch3).update();
         JsonNode m = body(mvc.perform(get("/api/v1/chapters/" + ch1 + "/editions/" + edition + "/manifest"))
                 .andExpect(status().isOk()));
         assertThat(m.path("readingMode").asText()).isEqualTo("PAGED");

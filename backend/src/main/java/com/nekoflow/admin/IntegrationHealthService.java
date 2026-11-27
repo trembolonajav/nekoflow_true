@@ -1,11 +1,8 @@
 package com.nekoflow.admin;
 
 import com.nekoflow.catalog.AniListClient;
-import com.nekoflow.catalog.HiAnimeApiClient;
 import com.nekoflow.catalog.MangaLivreApiClient;
 import com.nekoflow.catalog.SushiAnimesCatalogClient;
-import com.nekoflow.catalog.UnofficialReadingApiClient;
-import com.nekoflow.catalog.WeebCentralApiClient;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,7 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -29,25 +25,18 @@ public class IntegrationHealthService {
     private record Check(String status, int levelsPassed, String message) {}
 
     private final AniListClient anilist;
-    private final HiAnimeApiClient hianime;
     private final MangaLivreApiClient mangalivre;
-    private final WeebCentralApiClient weebcentral;
     private final SushiAnimesCatalogClient sushi;
-    private final UnofficialReadingApiClient reading;
     private final JdbcClient jdbc;
     private final ProviderRegistryService registry;
     private final Map<String, Result> results = new ConcurrentHashMap<>();
 
-    public IntegrationHealthService(AniListClient anilist, HiAnimeApiClient hianime,
-            MangaLivreApiClient mangalivre, WeebCentralApiClient weebcentral,
-            SushiAnimesCatalogClient sushi, UnofficialReadingApiClient reading, JdbcClient jdbc,
+    public IntegrationHealthService(AniListClient anilist, MangaLivreApiClient mangalivre,
+            SushiAnimesCatalogClient sushi, JdbcClient jdbc,
             ProviderRegistryService registry) {
         this.anilist = anilist;
-        this.hianime = hianime;
         this.mangalivre = mangalivre;
-        this.weebcentral = weebcentral;
         this.sushi = sushi;
-        this.reading = reading;
         this.jdbc = jdbc;
         this.registry = registry;
     }
@@ -115,15 +104,8 @@ public class IntegrationHealthService {
     private Check check(String code) throws Exception {
         return switch (code) {
             case "anilist" -> { anilist.health(); yield healthy(); }
-            case "hianime" -> { hianime.health(); yield healthy(); }
             case "sushi-animes" -> { sushi.health(); yield healthy(); }
             case "mangalivre" -> { mangalivre.health(); yield healthy(); }
-            case "weebcentral-en" -> { weebcentral.health(); yield healthy(); }
-            case UnofficialReadingApiClient.TIA, UnofficialReadingApiClient.COMIX,
-                 UnofficialReadingApiClient.BUDDY -> {
-                UnofficialReadingApiClient.Health health = reading.health(code);
-                yield new Check(health.status(), health.levelsPassed(), health.message());
-            }
             default -> throw new IllegalArgumentException("Integração inexistente.");
         };
     }
@@ -150,32 +132,9 @@ public class IntegrationHealthService {
                 }
                 return new Check("HEALTHY", 3, "API e metadados de anime atualizados (" + fresh + "/" + total + ").");
             }
-            if ("hianime".equals(code)) {
-                Map<String, Object> row = jdbc.sql("""
-                        SELECT count(*) total,
-                               count(*) FILTER (WHERE last_success_at IS NULL) pending,
-                               count(*) FILTER (WHERE last_error IS NOT NULL) errors
-                        FROM hianime_sync_work WHERE enabled""")
-                        .query((rs, n) -> Map.<String, Object>of("total", rs.getLong(1),
-                                "pending", rs.getLong(2), "errors", rs.getLong(3))).single();
-                long total = ((Number) row.get("total")).longValue();
-                long pending = ((Number) row.get("pending")).longValue();
-                long errors = ((Number) row.get("errors")).longValue();
-                String last = jdbc.sql("SELECT status FROM hianime_sync_run ORDER BY created_at DESC LIMIT 1")
-                        .query(String.class).optional().orElse("UNKNOWN");
-                if (Set.of("PARTIAL", "FAILED").contains(last) || errors > 0 || (total > 0 && pending * 5 > total)) {
-                    return new Check("DEGRADED", 2, "API respondeu; monitoradas " + total
-                            + ", ainda sem sucesso " + pending + ", com erro " + errors + ". Último ciclo: " + last + ".");
-                }
-                return new Check("HEALTHY", 4, "API, catálogo, episódios e sincronização responderam corretamente.");
-            }
             String source = switch (code) {
                 case "sushi-animes" -> "SUSHI_ANIMES_ARCHIVE";
                 case "mangalivre" -> "MANGA_LIVRE_ARCHIVE";
-                case "weebcentral-en" -> "WEEBCENTRAL_EN_ARCHIVE";
-                case UnofficialReadingApiClient.TIA -> "TIAMANHWA_PTBR_ARCHIVE";
-                case UnofficialReadingApiClient.COMIX -> "COMIX_EN_ARCHIVE";
-                case UnofficialReadingApiClient.BUDDY -> "MANHWABUDDY_EN_ARCHIVE";
                 default -> null;
             };
             if (source == null) return upstream;

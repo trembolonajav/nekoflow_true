@@ -45,6 +45,8 @@ public class ProviderRegistryController {
             return result;
         } catch (IllegalArgumentException error) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, error.getMessage(), error);
+        } catch (IllegalStateException error) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, error.getMessage(), error);
         }
     }
 }

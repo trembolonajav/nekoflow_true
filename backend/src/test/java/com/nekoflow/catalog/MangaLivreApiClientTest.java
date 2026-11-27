@@ -33,20 +33,6 @@ class MangaLivreApiClientTest {
     }
 
     @Test
-    void classifiesMangaWebtoonAndAdultMarkers() {
-        var plain = MangaLivreArchiveSyncService.classify(java.util.List.of("type-manga", "genre-acao"));
-        var webtoon = MangaLivreArchiveSyncService.classify(java.util.List.of("genre-long-strip"));
-        var pornhwa = MangaLivreArchiveSyncService.classify(java.util.List.of("genre-pornhwa", "genre-adulto"));
-
-        assertThat(plain.category()).isEqualTo("MANGA");
-        assertThat(plain.contentRating()).isEqualTo("GENERAL");
-        assertThat(webtoon.category()).isEqualTo("WEBTOON");
-        assertThat(webtoon.webtoon()).isTrue();
-        assertThat(pornhwa.category()).isEqualTo("MANHWA");
-        assertThat(pornhwa.contentRating()).isEqualTo("EXPLICIT");
-    }
-
-    @Test
     void acceptsPercentEncodedWordPressSlug() {
         String json = """
                 [{"id":1,"slug":"umayome-uma-x-tore%e2%99%82-kekkon","title":{"rendered":"Umayome"}}]

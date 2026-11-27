@@ -227,8 +227,9 @@ capítulo, permitindo que clientes consultem o inventário sem repetir a varredu
 Para trazer ou atualizar todas as obras e capítulos do catálogo em segundo plano:
 
 ```http
-POST /api/admin/catalog/mangalivre/archive/sync
-GET  /api/admin/catalog/mangalivre/archive/status
+O importador abrangente de arquivo foi removido no catálogo V2. A sincronização editorial unitária
+exige identidade `MANGALIVRE` confirmada e permanece bloqueada até a autorização documental cobrir
+catálogo e páginas em escala.
 ```
 
 As duas rotas exigem sessão com papel `EDITOR` ou superior. O `POST` inicia apenas uma execução por

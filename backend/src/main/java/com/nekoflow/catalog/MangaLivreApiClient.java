@@ -100,10 +100,10 @@ public class MangaLivreApiClient {
     }
 
     public ChapterPage chapters(String mangaSlug, int offset, String search) {
-        MangaDetail manga = manga(mangaSlug);
-        String path = "/wp-json/slimeread/v1/chapters/" + manga.id() + "?offset=" + offset;
-        if (search != null && !search.isBlank()) path += "&search=" + query(search.strip());
-        return parseChapters(get(path, manga.url(), true).body(), origin);
+        requireEnabled();
+        requireSlug(mangaSlug);
+        String path = "/manga/" + mangaSlug + "/";
+        return parseChaptersFromManga(get(path, origin + "/manga/", true).body(), origin, offset, search);
     }
 
     public ReaderChapter reader(String chapterSlug) {
@@ -161,10 +161,14 @@ public class MangaLivreApiClient {
     static MangaDetail parseManga(String html, String expectedSlug, String origin) {
         Document doc = Jsoup.parse(html, origin);
         Element load = doc.selectFirst("#sr-load-chapters[data-manga][data-total]");
+        if (load == null) load = doc.selectFirst("[data-manga-id]");
         Element title = doc.selectFirst("h1.manga-title");
         if (load == null || title == null) throw new NotFoundException("Obra não encontrada no MangaLivre.");
-        long id = number(load.attr("data-manga"), -1);
-        int chapters = (int) number(load.attr("data-total"), 0);
+        String rawId = load.hasAttr("data-manga") ? load.attr("data-manga") : load.attr("data-manga-id");
+        long id = number(rawId, -1);
+        int chapters = load.hasAttr("data-total")
+                ? (int) number(load.attr("data-total"), 0)
+                : doc.select(".chapter-item").size();
         if (id < 1) throw new ProviderException("Identificador da obra MangaLivre é inválido.");
         Element synopsis = doc.selectFirst(".manga-synopsis");
         Element cover = doc.selectFirst(".manga-cover img[src]");
@@ -211,6 +215,34 @@ public class MangaLivreApiClient {
         }
     }
 
+    static ChapterPage parseChaptersFromManga(String html, String origin, int requestedOffset, String search) {
+        Document doc = Jsoup.parse(html, origin);
+        Map<String, ChapterSummary> unique = new LinkedHashMap<>();
+        String wanted = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
+        for (Element row : doc.select(".chapter-item")) {
+            Element link = row.selectFirst("a.chapter-link[href]");
+            if (link == null) link = row.selectFirst("a[href*=/capitulo/]");
+            if (link == null) continue;
+            String url = link.absUrl("href");
+            String slug = slugFrom(url, "/capitulo/");
+            if (slug == null) continue;
+            Element numberElement = row.selectFirst(".chapter-number");
+            String label = numberElement == null ? link.text().strip() : numberElement.text().strip();
+            Matcher number = CHAPTER_NUMBER.matcher(label);
+            String value = label;
+            while (number.find()) value = number.group(1);
+            String title = label.contains(":") ? label.substring(label.indexOf(':') + 1).strip() : "";
+            if (!wanted.isBlank() && !(label + " " + title).toLowerCase(Locale.ROOT).contains(wanted)) continue;
+            Element date = row.selectFirst(".chapter-date");
+            unique.putIfAbsent(slug, new ChapterSummary(slug, value, title, url,
+                    date == null ? "" : date.text().strip()));
+        }
+        List<ChapterSummary> all = new ArrayList<>(unique.values());
+        int offset = Math.max(0, Math.min(requestedOffset, all.size()));
+        List<ChapterSummary> remaining = List.copyOf(all.subList(offset, all.size()));
+        return new ChapterPage(remaining, offset, all.size(), all.size(), false);
+    }
+
     static ReaderChapter parseReader(String html, String expectedSlug, String origin) {
         Document doc = Jsoup.parse(html, origin);
         List<ReaderPage> pages = new ArrayList<>();
@@ -239,32 +271,58 @@ public class MangaLivreApiClient {
             Cached hit = cache.get(url);
             if (hit != null && now - hit.createdAtNanos() < cacheTtl.toNanos()) return hit.response();
         }
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
-                    .header("Accept", "text/html,application/json")
-                    .header("User-Agent", "Mozilla/5.0 (compatible; NekoFlow-MangaLivre-Adapter/1.0)")
-                    .header("Referer", referer).GET().build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 404) throw new NotFoundException("Recurso não encontrado no MangaLivre.");
-            if (response.statusCode() != 200)
-                throw new ProviderException("MangaLivre respondeu HTTP " + response.statusCode() + ".");
-            Map<String, String> headers = new LinkedHashMap<>();
-            response.headers().map().forEach((key, values) -> {
-                if (!values.isEmpty()) headers.put(key.toLowerCase(Locale.ROOT), values.get(0));
-            });
-            OriginResponse result = new OriginResponse(response.body(), Map.copyOf(headers));
-            if (cacheable) {
-                if (cache.size() >= MAX_CACHE_ENTRIES) cache.clear();
-                cache.put(url, new Cached(now, result));
+        Exception last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
+                        .header("Accept", "text/html,application/json")
+                        .header("User-Agent", "Mozilla/5.0 (compatible; NekoFlow-MangaLivre-Adapter/1.0)")
+                        .header("Referer", referer).GET().build();
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() == 404)
+                    throw new NotFoundException("Recurso não encontrado no MangaLivre.");
+                if ((response.statusCode() == 429 || response.statusCode() >= 500) && attempt < 3) {
+                    pause(retryDelay(response, attempt));
+                    continue;
+                }
+                if (response.statusCode() != 200)
+                    throw new ProviderException("MangaLivre respondeu HTTP " + response.statusCode() + ".");
+                Map<String, String> headers = new LinkedHashMap<>();
+                response.headers().map().forEach((key, values) -> {
+                    if (!values.isEmpty()) headers.put(key.toLowerCase(Locale.ROOT), values.get(0));
+                });
+                OriginResponse result = new OriginResponse(response.body(), Map.copyOf(headers));
+                if (cacheable) {
+                    if (cache.size() >= MAX_CACHE_ENTRIES) cache.clear();
+                    cache.put(url, new Cached(now, result));
+                }
+                return result;
+            } catch (NotFoundException e) {
+                throw e;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ProviderException("Consulta ao MangaLivre foi interrompida.", e);
+            } catch (ProviderException e) {
+                throw e;
+            } catch (Exception e) {
+                last = e;
+                if (attempt < 3) pause(400L * attempt);
             }
-            return result;
-        } catch (ProviderException e) {
-            throw e;
-        } catch (InterruptedException e) {
+        }
+        throw new ProviderException("Não foi possível consultar o MangaLivre após novas tentativas.", last);
+    }
+
+    private static long retryDelay(HttpResponse<?> response, int attempt) {
+        String value = response.headers().firstValue("Retry-After").orElse("");
+        try { return Math.min(5_000L, Math.max(250L, Long.parseLong(value) * 1_000L)); }
+        catch (NumberFormatException ignored) { return 500L * attempt; }
+    }
+
+    private static void pause(long milliseconds) {
+        try { Thread.sleep(milliseconds); }
+        catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ProviderException("Consulta ao MangaLivre foi interrompida.", e);
-        } catch (Exception e) {
-            throw new ProviderException("Não foi possível consultar o MangaLivre.", e);
         }
     }
 

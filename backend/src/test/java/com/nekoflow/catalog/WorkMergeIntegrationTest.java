@@ -2,30 +2,31 @@ package com.nekoflow.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nekoflow.support.IntegrationPostgres;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /** Fusão de obras duplicadas contra um PostgreSQL descartável: soma, não sobrescreve. */
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost"})
-@Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class WorkMergeIntegrationTest {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static IntegrationPostgres postgres;
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
+        postgres = IntegrationPostgres.configure(registry);
+    }
+    @AfterAll static void stopDatabase() { postgres.close(); }
 
     @Autowired JdbcClient jdbc;
     @Autowired WorkIdentityService identity;
@@ -63,7 +64,17 @@ class WorkMergeIntegrationTest {
                     "teste-classificacao-" + i);
             jdbc.sql("UPDATE work SET visibility='DRAFT',content_rating=? WHERE id=?")
                     .params(ratings[i], works[i]).update();
-            ext(works[i], "CLASSIFICACAO_TESTE", Long.toString(works[i]));
+            ext(works[i], "MANGALIVRE", Long.toString(works[i]));
+            UUID edition = edition(works[i], "Português — Manga Livre", "pt-BR");
+            UUID chapter = jdbc.sql("""
+                    INSERT INTO chapter(edition_id, display_number, sort_position, availability)
+                    VALUES (?, '1', 1, 'INTERNAL_READER') RETURNING id""")
+                    .param(edition).query(UUID.class).single();
+            jdbc.sql("""
+                    INSERT INTO chapter_source(chapter_id, source_type, source_url, provider,
+                                               embed_allowed, provenance)
+                    VALUES (?, 'EXTERNAL_LINK', ?, 'Manga Livre', false, 'teste licenciado')""")
+                    .params(chapter, "https://mangalivre.test/" + works[i] + "/1").update();
             assertThat(publicationPolicy.publishImportedIfEligible(works[i])).isTrue();
         }
 
@@ -78,16 +89,16 @@ class WorkMergeIntegrationTest {
         work(dup, "anime", "ANIMATION", "SERIES", "Teste Fusao Atelier", "witch-hat-teste");
         ext(main, "ANILIST", "990001");
         ext(dup, "ANILIST", "990001");
-        ext(dup, "FIBANIME", "witch-hat-teste");
+        ext(dup, "LEGACY_ARCHIVE", "witch-hat-teste");
         UUID s1 = season(main, 1);
         UUID d1 = season(dup, 1);
         UUID e1 = episode(s1, 1), e2 = episode(s1, 2);
         UUID f1 = episode(d1, 1), f2 = episode(d1, 2), f3 = episode(d1, 3);
-        source(e1, "https://hianime.test/1", "HiAnime API", "ja", "en");
-        source(f1, "https://fib.test/1-dub", "FIB Anime", "pt-BR", null);
-        source(f1, "https://fib.test/1-leg", "FIB Anime", "ja", "pt-BR");
-        source(f2, "https://fib.test/2-leg", "FIB Anime", "ja", "pt-BR");
-        source(f3, "https://fib.test/3-leg", "FIB Anime", "ja", "pt-BR");
+        source(e1, "https://legacy-a.test/1", "Legacy A", "ja", "en");
+        source(f1, "https://legacy-b.test/1-dub", "Legacy B", "pt-BR", null);
+        source(f1, "https://legacy-b.test/1-leg", "Legacy B", "ja", "pt-BR");
+        source(f2, "https://legacy-b.test/2-leg", "Legacy B", "ja", "pt-BR");
+        source(f3, "https://legacy-b.test/3-leg", "Legacy B", "ja", "pt-BR");
 
         Map<?, ?> cluster = cluster(main);
         assertThat(cluster.get("confidence")).isEqualTo("alta");
@@ -105,7 +116,7 @@ class WorkMergeIntegrationTest {
         assertThat(jdbc.sql("SELECT visibility || ':' || merged_into_id FROM work WHERE id=?").param(dup).query(String.class).single())
                 .isEqualTo("HIDDEN:" + main);
         assertThat(count("SELECT count(*) FROM external_identifier WHERE work_id=?", dup)).isZero();
-        assertThat(count("SELECT count(*) FROM external_identifier WHERE work_id=? AND provider='FIBANIME'", main)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM external_identifier WHERE work_id=? AND provider='LEGACY_ARCHIVE'", main)).isEqualTo(1);
         assertThat(jdbc.sql("SELECT work_id FROM work_slug_alias WHERE slug='witch-hat-teste'").query(Long.class).single()).isEqualTo(main);
         assertThat(jdbc.sql("SELECT new_id FROM merged_unit WHERE old_id=?").param(f1).query(UUID.class).single()).isEqualTo(e1);
         assertThat(cluster(main)).isNull();
@@ -118,7 +129,7 @@ class WorkMergeIntegrationTest {
         work(dup, "manga", "READING", "COMIC", "Teste Leitura Fusao", "teste-leitura-fusao-ml");
         ext(main, "ANILIST", "990011");
         ext(dup, "ANILIST", "990011");
-        UUID en = edition(main, "English — WeebCentral", "en");
+        UUID en = edition(main, "English — Legacy Archive", "en");
         UUID pt = edition(dup, "Português — Manga Livre", "pt-BR");
         UUID enExtra = edition(dup, "English — Outra", "en");
         chapter(en, 1, "https://wc.test/1");

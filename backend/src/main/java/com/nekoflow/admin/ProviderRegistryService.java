@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Fonte única das capacidades, idiomas, governança e prioridade dos provedores. */
 @Service
 public class ProviderRegistryService {
+    private static final Set<String> VISIBLE = Set.of("anilist", "sushi-animes", "mangalivre", "hianime");
+    private static final Set<String> ACTIVE = Set.of("anilist", "sushi-animes", "mangalivre");
     public record Definition(String code, String name, String role, String category, String integration,
                              String authorizationStatus, List<String> capabilities, List<String> languages,
                              int editorialPriority, boolean enabled, boolean healthCheckEnabled, String endpoint) {
@@ -29,7 +32,7 @@ public class ProviderRegistryService {
                 SELECT code,name,role_description,category,integration_type,authorization_status,
                        capabilities,languages,editorial_priority,enabled,health_check_enabled,endpoint
                 FROM provider_registry
-                WHERE enabled AND health_check_enabled
+                WHERE enabled AND health_check_enabled AND code IN ('anilist','sushi-animes','mangalivre')
                 ORDER BY editorial_priority, name
                 """).query((rs, n) -> new Definition(rs.getString(1), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getString(5), rs.getString(6), strings(rs.getArray(7)),
@@ -48,6 +51,7 @@ public class ProviderRegistryService {
                     FROM provider_health_check WHERE provider_code=p.code
                     ORDER BY checked_at DESC LIMIT 1
                 ) h ON true
+                WHERE p.code IN ('anilist','sushi-animes','mangalivre','hianime')
                 ORDER BY p.category,p.editorial_priority,p.name
                 """).query((rs, n) -> {
                     Map<String, Object> item = new LinkedHashMap<>();
@@ -60,8 +64,10 @@ public class ProviderRegistryService {
                     item.put("capabilities", strings(rs.getArray(7)));
                     item.put("languages", strings(rs.getArray(8)));
                     item.put("editorialPriority", rs.getInt(9));
-                    item.put("enabled", rs.getBoolean(10));
-                    item.put("healthCheckEnabled", rs.getBoolean(11));
+                    boolean quarantined = "hianime".equals(rs.getString(1));
+                    item.put("enabled", !quarantined && rs.getBoolean(10));
+                    item.put("healthCheckEnabled", !quarantined && rs.getBoolean(11));
+                    item.put("quarantined", quarantined);
                     item.put("endpoint", rs.getString(12));
                     item.put("status", rs.getString(13) == null ? "UNKNOWN" : rs.getString(13));
                     item.put("latencyMs", rs.getObject(14));
@@ -74,6 +80,10 @@ public class ProviderRegistryService {
 
     @Transactional
     public Map<String, Object> configure(String code, int priority, boolean enabled) {
+        if (!VISIBLE.contains(code)) throw new IllegalArgumentException("Provedor removido ou inexistente.");
+        if (!ACTIVE.contains(code) && enabled) {
+            throw new IllegalStateException("HiAnime está em quarentena e exige nova autorização arquitetural.");
+        }
         int changed = jdbc.sql("""
                 UPDATE provider_registry SET editorial_priority=:priority,enabled=:enabled WHERE code=:code
                 """).param("priority", priority).param("enabled", enabled).param("code", code).update();

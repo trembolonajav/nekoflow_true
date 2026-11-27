@@ -23,7 +23,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 ROOT = Path(__file__).resolve().parents[1]
 HIANIME = ROOT / "backend/src/main/resources/seed/hianime-catalog.json"
-FIB = ROOT / "backend/src/main/resources/seed/fibanime-catalog.json"
 SEARCH = ROOT / ".artifact-work/hianime-cache/search.json"
 MAL_MAP = ROOT / ".artifact-work/catalog-localization-cache/anilist-mal-map.json"
 REPORT = ROOT / "audit/catalog-integrity.json"
@@ -75,7 +74,6 @@ def main() -> None:
                         help="completa idMal ausente usando a API oficial do AniList")
     args = parser.parse_args()
     hi = load(HIANIME, {"works": []})
-    fib = load(FIB, {"works": []})
     search = load(SEARCH, {})
     mal_map = load(MAL_MAP, {})
     if args.fetch_missing_mal:
@@ -122,23 +120,11 @@ def main() -> None:
                 "episodes": len(work.get("season", {}).get("episodes", [])),
             })
 
-    fib_mismatches = []
-    for work in fib.get("works", []):
-        for season in work.get("seasons", []):
-            if not same_series(work.get("title"), season.get("title")):
-                fib_mismatches.append({
-                    "work": work.get("title"), "season": season.get("title"),
-                    "episodes": len(season.get("episodes", [])), "slug": work.get("slug"),
-                })
-
     report = {
         "generatedAt": datetime.now(UTC).isoformat(),
         "hianime": {"works": len(hi.get("works", [])), "mismatches": hi_mismatches,
                     "mismatchCount": len(hi_mismatches),
                     "affectedEpisodes": sum(x["episodes"] for x in hi_mismatches)},
-        "fibanime": {"works": len(fib.get("works", [])), "mismatches": fib_mismatches,
-                     "mismatchCount": len(fib_mismatches),
-                     "affectedEpisodes": sum(x["episodes"] for x in fib_mismatches)},
         "policy": {"deletesData": False, "quarantinesMismatchedMedia": True,
                    "usesAniListMalIdentityWhenAvailable": True},
     }
@@ -146,8 +132,8 @@ def main() -> None:
     REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.write:
         HIANIME.write_text(json.dumps(hi, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"report": str(REPORT), "hianime": report["hianime"],
-                      "fibanime": report["fibanime"]}, ensure_ascii=False, indent=2))
+    print(json.dumps({"report": str(REPORT), "hianime": report["hianime"]},
+                     ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

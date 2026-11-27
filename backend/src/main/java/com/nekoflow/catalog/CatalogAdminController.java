@@ -2,6 +2,8 @@ package com.nekoflow.catalog;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nekoflow.auth.CurrentUser;
+import com.nekoflow.catalog.authority.CatalogAuthorityPolicy;
+import com.nekoflow.catalog.authority.CatalogAuthorityService;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -20,9 +22,11 @@ public class CatalogAdminController {
     private final ObjectMapper mapper;
     private final AniListSyncService anilist;
     private final PublicationPolicyService publicationPolicy;
+    private final CatalogAuthorityService authority;
     public CatalogAdminController(JdbcClient jdbc,ObjectMapper mapper,AniListSyncService anilist,
-                                  PublicationPolicyService publicationPolicy){
+                                  PublicationPolicyService publicationPolicy,CatalogAuthorityService authority){
         this.jdbc=jdbc;this.mapper=mapper;this.anilist=anilist;this.publicationPolicy=publicationPolicy;
+        this.authority=authority;
     }
 
     /** Puxa sinopse e banner diretamente do AniList (com atribuição e auditoria). */
@@ -118,6 +122,10 @@ public class CatalogAdminController {
         if(b.storyStatus()!=null&&!List.of("ONGOING","COMPLETED","HIATUS","UNKNOWN").contains(b.storyStatus()))bad("Situação editorial inválida");
         jdbc.sql("UPDATE work SET title=COALESCE(?,title),synopsis_short=COALESCE(?,synopsis_short),synopsis_full=COALESCE(?,synopsis_full),story_status=COALESCE(?,story_status),cover=COALESCE(?,cover),banner=COALESCE(?,banner),origin_country=COALESCE(?,origin_country),updated_at=now() WHERE id=?")
                 .params(blank(b.title()),blank(b.synopsisShort()),blank(b.synopsis()),b.storyStatus(),blank(b.coverUrl()),blank(b.bannerUrl()),blank(b.originCountry()),id).update();
+        lockEdited(id,"title",blank(b.title()));lockEdited(id,"synopsis_short",blank(b.synopsisShort()));
+        lockEdited(id,"synopsis_full",blank(b.synopsis()));lockEdited(id,"story_status",b.storyStatus());
+        lockEdited(id,"cover",blank(b.coverUrl()));lockEdited(id,"banner",blank(b.bannerUrl()));
+        lockEdited(id,"origin_country",blank(b.originCountry()));
         audit(id,"UPDATE_WORK",before,snapshot(id));return view(id);
     }
 
@@ -129,7 +137,9 @@ public class CatalogAdminController {
             PublicationPolicyService.Decision decision=publicationPolicy.evaluate(id);
             if(!decision.allowed())throw new ResponseStatusException(HttpStatus.CONFLICT,String.join(" ",decision.reasons()));
         }
-        String before=snapshot(id);jdbc.sql("UPDATE work SET visibility=?,updated_at=now() WHERE id=?").params(value,id).update();audit(id,"VISIBILITY_"+value,before,snapshot(id));return view(id);
+        String before=snapshot(id);jdbc.sql("UPDATE work SET visibility=?,updated_at=now() WHERE id=?").params(value,id).update();
+        authority.lock(CatalogAuthorityPolicy.Entity.WORK,Long.toString(id),"visibility",CurrentUser.id(),"Visibilidade definida pela equipe editorial");
+        audit(id,"VISIBILITY_"+value,before,snapshot(id));return view(id);
     }
 
     @PostMapping("/works/{publicId}/seasons") @Transactional
@@ -172,6 +182,7 @@ public class CatalogAdminController {
     private Map<String,Object> view(long id){return jdbc.sql("SELECT public_id AS id,slug,title,media_family,work_format,story_status,visibility,updated_at FROM work WHERE id=?").param(id).query((rs,n)->{var m=new java.util.LinkedHashMap<String,Object>();for(int i=1;i<=rs.getMetaData().getColumnCount();i++)m.put(rs.getMetaData().getColumnLabel(i),rs.getObject(i));return m;}).single();}
     private String snapshot(long id){return json(view(id));}
     private void audit(long id,String action,String before,String after){jdbc.sql("INSERT INTO catalog_audit_event(actor_id,work_id,action,before_data,after_data) VALUES (?,?,?,CAST(? AS jsonb),CAST(? AS jsonb))").params(CurrentUser.id(),id,action,before,after).update();}
+    private void lockEdited(long id,String field,Object value){if(value!=null)authority.lock(CatalogAuthorityPolicy.Entity.WORK,Long.toString(id),field,CurrentUser.id(),"Campo definido manualmente pela equipe editorial");}
     private String json(Object value){try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}}
     private static String blank(String value){return value==null||value.isBlank()?null:value;}
     private static void bad(String message){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}

@@ -17,13 +17,15 @@ import uuid
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 
 
-SOURCE_PROVIDERS = ["FIBANIME", "HIANIME", "HIANIME_API", "SUSHI_ANIMES"]
+SOURCE_PROVIDERS = ["SUSHI_ANIMES"]
+OPERATOR_ATTESTATION_REFERENCE = "operator-attestation-2026-11-25"
 FORMAT = {
     "TV": "TV",
     "TV_SHORT": "TV",
@@ -106,6 +108,25 @@ def clean_description(value: str | None) -> str | None:
 
 def country_language(country: str | None) -> str | None:
     return {"JP": "ja", "KR": "ko", "CN": "zh", "TW": "zh", "US": "en"}.get(country or "")
+
+
+def isolated_database(db_url: str) -> bool:
+    database = urlparse(db_url).path.rsplit("/", 1)[-1].lower()
+    return any(token in {"homolog", "isolated", "reset"}
+               for token in re.split(r"[_-]+", database))
+
+
+def validate_apply_scope(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if not args.apply:
+        return
+    if not args.provider_approved:
+        parser.error("--apply exige --provider-approved")
+    if not args.isolated_rebuild:
+        parser.error("--apply exige --isolated-rebuild")
+    if args.operator_attestation_reference != OPERATOR_ATTESTATION_REFERENCE:
+        parser.error("--apply exige a referência exata da declaração operacional")
+    if not isolated_database(args.db_url):
+        parser.error("--apply só pode usar banco com marcador homolog, isolated ou reset")
 
 
 def safe_provider_links(cursor, media: list[dict], existing: dict[int, int]) -> list[tuple[int, int]]:
@@ -220,21 +241,47 @@ def upsert_studios(cursor, work_id: int, item: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("inventory", type=Path)
-    parser.add_argument("--db-url", default="postgresql://nekoflow:nekoflow@localhost:9432/nekoflow")
+    parser.add_argument("--db-url", required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--provider-approved", action="store_true")
+    parser.add_argument("--isolated-rebuild", action="store_true")
+    parser.add_argument("--operator-attestation-reference", default="")
     args = parser.parse_args()
+    validate_apply_scope(args, parser)
     document = json.loads(args.inventory.read_text(encoding="utf-8"))
-    media = document["media"]
+    all_media = document["media"]
+    media = [item for item in all_media if item.get("format") in FORMAT]
+    rejected = [
+        {"anilistId": item.get("id"), "reason": "UNSUPPORTED_OR_MISSING_FORMAT"}
+        for item in all_media if item.get("format") not in FORMAT
+    ]
     by_id = {int(item["id"]): item for item in media}
-    counters = {"safeLinks": 0, "created": 0, "updated": 0, "relations": 0}
+    counters = {
+        "safeLinks": 0,
+        "created": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "relations": 0,
+        "rejected": len(rejected),
+        "rejections": rejected,
+    }
 
     with psycopg.connect(args.db_url, row_factory=dict_row) as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                """SELECT x.external_id::bigint anilist_id,x.work_id FROM external_identifier x
+                """SELECT x.external_id::bigint anilist_id,x.work_id,s.payload
+                   FROM external_identifier x
+                   LEFT JOIN work_anilist_snapshot s ON s.work_id=x.work_id
                    WHERE x.provider='ANILIST' AND x.match_status='CONFIRMED'"""
             )
-            existing = {int(row["anilist_id"]): int(row["work_id"]) for row in cursor.fetchall()}
+            existing_rows = cursor.fetchall()
+            existing = {
+                int(row["anilist_id"]): int(row["work_id"]) for row in existing_rows
+            }
+            existing_payloads = {
+                int(row["anilist_id"]): row["payload"] for row in existing_rows
+                if row["payload"] is not None
+            }
             links = safe_provider_links(cursor, media, existing)
             counters["safeLinks"] = len(links)
             if not args.apply:
@@ -257,6 +304,7 @@ def main() -> int:
 
             for anilist_id, item in by_id.items():
                 work_id = existing.get(anilist_id)
+                payload_unchanged = work_id is not None and existing_payloads.get(anilist_id) == item
                 title_data = item.get("title") or {}
                 display_title = title_data.get("romaji") or title_data.get("english") or title_data.get("native") or f"AniList {anilist_id}"
                 year = start_year(item)
@@ -302,7 +350,7 @@ def main() -> int:
                     )
                     existing[anilist_id] = work_id
                     counters["created"] += 1
-                else:
+                elif not payload_unchanged:
                     cursor.execute(
                         """
                         UPDATE work SET kind=%s,media_family='ANIMATION',work_format=%s,year=COALESCE(%s,year),
@@ -325,6 +373,8 @@ def main() -> int:
                         ),
                     )
                     counters["updated"] += 1
+                else:
+                    counters["unchanged"] += 1
 
                 cursor.execute(
                     "INSERT INTO external_identifier(work_id,provider,external_id) VALUES (%s,'ANILIST',%s) ON CONFLICT DO NOTHING",
@@ -335,15 +385,18 @@ def main() -> int:
                         "INSERT INTO external_identifier(work_id,provider,external_id) VALUES (%s,'MAL',%s) ON CONFLICT DO NOTHING",
                         (work_id, str(item["idMal"])),
                     )
-                upsert_titles(cursor, work_id, item)
-                upsert_taxonomy(cursor, work_id, item)
-                upsert_studios(cursor, work_id, item)
-                cursor.execute(
-                    """INSERT INTO work_anilist_snapshot(work_id,anilist_id,payload,fetched_at)
-                       VALUES (%s,%s,%s,now()) ON CONFLICT(work_id) DO UPDATE SET
-                       anilist_id=EXCLUDED.anilist_id,payload=EXCLUDED.payload,fetched_at=now()""",
-                    (work_id, anilist_id, Jsonb(item)),
-                )
+                if not payload_unchanged:
+                    upsert_titles(cursor, work_id, item)
+                    upsert_taxonomy(cursor, work_id, item)
+                    upsert_studios(cursor, work_id, item)
+                    cursor.execute(
+                        """INSERT INTO work_anilist_snapshot(work_id,anilist_id,payload,fetched_at)
+                           VALUES (%s,%s,%s,now()) ON CONFLICT(work_id) DO UPDATE SET
+                           anilist_id=EXCLUDED.anilist_id,payload=EXCLUDED.payload,fetched_at=now()
+                           WHERE work_anilist_snapshot.anilist_id IS DISTINCT FROM EXCLUDED.anilist_id
+                              OR work_anilist_snapshot.payload IS DISTINCT FROM EXCLUDED.payload""",
+                        (work_id, anilist_id, Jsonb(item)),
+                    )
                 cursor.execute("SELECT count(*) AS total FROM season WHERE work_id=%s", (work_id,))
                 if cursor.fetchone()["total"] == 0:
                     season_title = "Filme" if item.get("format") == "MOVIE" else "Temporada 1"

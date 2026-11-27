@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,9 +42,11 @@ public class AniListClient {
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final ObjectMapper mapper;
+    private final AniListUsagePolicy usagePolicy;
 
-    public AniListClient(ObjectMapper mapper) {
+    public AniListClient(ObjectMapper mapper, AniListUsagePolicy usagePolicy) {
         this.mapper = mapper;
+        this.usagePolicy = usagePolicy;
     }
 
     public record Media(long id, String type, String description, String bannerImage, String cover,
@@ -52,6 +55,7 @@ public class AniListClient {
     public record Health(String status, long latencyMs) {}
 
     public Optional<Media> fetch(long id) throws Exception {
+        usagePolicy.requireCatalogIngestionApproved();
         String body = mapper.writeValueAsString(Map.of("query", QUERY, "variables", Map.of("id", id)));
         HttpRequest request = HttpRequest.newBuilder(ENDPOINT)
                 .timeout(Duration.ofSeconds(15))
@@ -59,7 +63,7 @@ public class AniListClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = sendRespectingRateLimit(request);
         if (response.statusCode() == 404) {
             return Optional.empty();
         }
@@ -83,11 +87,32 @@ public class AniListClient {
         HttpRequest request = HttpRequest.newBuilder(ENDPOINT).timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = sendRespectingRateLimit(request);
         if (response.statusCode() != 200) throw new IllegalStateException("AniList respondeu HTTP " + response.statusCode());
         JsonNode media = mapper.readTree(response.body()).path("data").path("Page").path("media");
         if (!media.isArray() || media.isEmpty()) throw new IllegalStateException("AniList não retornou mídia no teste.");
         return new Health("UP", Duration.ofNanos(System.nanoTime() - started).toMillis());
+    }
+
+    /** Respeita 429/Retry-After sem repetição agressiva; no máximo duas novas tentativas. */
+    private HttpResponse<String> sendRespectingRateLimit(HttpRequest request) throws Exception {
+        HttpResponse<String> response = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 429 || attempt == 2) return response;
+            long seconds = response.headers().firstValue("Retry-After")
+                    .map(AniListClient::retrySeconds).orElse(60L);
+            TimeUnit.SECONDS.sleep(Math.max(1, Math.min(seconds, 60)));
+        }
+        return response;
+    }
+
+    private static long retrySeconds(String value) {
+        try {
+            return Long.parseLong(value.strip());
+        } catch (RuntimeException ignored) {
+            return 60;
+        }
     }
 
     private static String text(JsonNode node, String field) {

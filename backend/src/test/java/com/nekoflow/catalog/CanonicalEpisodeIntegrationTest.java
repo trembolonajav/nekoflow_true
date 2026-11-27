@@ -7,23 +7,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nekoflow.support.IntegrationPostgres;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Provedores acrescentam fontes ao episódio canônico da série em vez de recriar
@@ -32,17 +32,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(properties = {"nekoflow.demo.enabled=false", "spring.mail.host=localhost",
         "nekoflow.hianime.enabled=false"})
 @AutoConfigureMockMvc
-@Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CanonicalEpisodeIntegrationTest {
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static IntegrationPostgres postgres;
+    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
+        postgres = IntegrationPostgres.configure(registry);
+    }
+    @AfterAll static void stopDatabase() { postgres.close(); }
 
     @MockBean SushiAnimesCatalogClient sushi;
     @Autowired SushiAnimesArchiveSyncService sushiSync;
-    @Autowired HiAnimeSyncImporter hianime;
     @Autowired JdbcClient jdbc;
     @Autowired MockMvc mvc;
 
@@ -70,6 +70,7 @@ class CanonicalEpisodeIntegrationTest {
     void sushiContinuousSeasonAddsSourcesToTheExistingEpisodesWithoutCopies() throws Exception {
         String sushiId = "op" + work;
         link(sushiId);
+        season(2, "Temporada 2 editorial");
         // Sushi divide em "temporadas" mas numera de forma contínua: T2 = episódios 3 e 4.
         sushiCatalog(sushiId, ref(sushiId, 1, "1"), ref(sushiId, 1, "2"), ref(sushiId, 2, "3"), ref(sushiId, 2, "4"));
 
@@ -99,6 +100,7 @@ class CanonicalEpisodeIntegrationTest {
     void sushiSeasonThatRestartsAtOneStaysItsOwnSeason() throws Exception {
         String sushiId = "bc" + work;
         link(sushiId);
+        season(2, "Temporada 2 editorial");
         sushiCatalog(sushiId, ref(sushiId, 1, "1"), ref(sushiId, 2, "1"), ref(sushiId, 2, "2"));
 
         runSushi();
@@ -107,32 +109,6 @@ class CanonicalEpisodeIntegrationTest {
         assertThat(jdbc.sql("SELECT count(*) FROM episode WHERE season_id=? AND absolute_number IS NULL")
                 .param(second).query(Long.class).single()).as("local 1 e 2 da T2, sem número absoluto").isEqualTo(2);
         assertThat(sushiSourcesOn(1)).as("o ep 1 da T1 recebe só a fonte do ep 1 da T1").isEqualTo(1);
-        assertThat(absoluteCopies()).isZero();
-    }
-
-    @Test
-    void hianimeCandidateLandsOnTheCanonicalEpisodeOfAnotherSeason() {
-        // Cópia antiga de provedor: temporada "Arco 2" em numeração contínua (3..), sem o ep 3.
-        UUID arc = season(2, "Arco 2");
-        episode(arc, 4, 4);
-        UUID existing = jdbc.sql("SELECT id FROM episode WHERE season_id=? AND sort_position=3").param(season1)
-                .query(UUID.class).single();
-        String host = jdbc.sql("SELECT allowed_hosts[1] FROM media_provider WHERE code='HIANIME_API_EMBED'")
-                .query(String.class).single();
-        jdbc.sql("UPDATE media_provider SET enabled=true WHERE code='HIANIME_API_EMBED'").update();
-        UUID candidate = jdbc.sql("""
-                INSERT INTO hianime_sync_candidate(work_id,season_id,external_anime_id,external_episode_id,
-                  episode_number,title,payload,status)
-                VALUES (?,?,'canon-anime','ep-3',3,'Episode 3',CAST(? AS jsonb),'READY') RETURNING id""")
-                .params(work, arc, "{\"sources\":[{\"url\":\"https://" + host + "/e/3\",\"type\":\"sub\",\"server\":\"HD-1\"}]}")
-                .query(UUID.class).single();
-
-        hianime.approve(candidate, actor);
-
-        assertThat(jdbc.sql("SELECT count(*) FROM episode WHERE season_id=?").param(arc).query(Long.class).single())
-                .as("não criou o ep 3 dentro do arco").isEqualTo(1);
-        assertThat(jdbc.sql("SELECT count(*) FROM episode_source WHERE episode_id=? AND provider='HiAnime API'")
-                .param(existing).query(Long.class).single()).isEqualTo(1);
         assertThat(absoluteCopies()).isZero();
     }
 
@@ -154,7 +130,7 @@ class CanonicalEpisodeIntegrationTest {
                 .isZero();
         assertThat(jdbc.sql("""
                 SELECT result FROM catalog_import_item WHERE source_key=?""")
-                .param(sushiId).query(String.class).single()).isEqualTo("REJECTED");
+                .param(sushiId).query(String.class).single()).isEqualTo("REVIEW");
     }
 
     @Test
@@ -173,6 +149,19 @@ class CanonicalEpisodeIntegrationTest {
                 .as("episódios novos entram na faixa aberta").isEqualTo(2);
         assertThat(jdbc.sql("SELECT count(*) FROM season WHERE work_id=? AND sort_position=7").param(work)
                 .query(Long.class).single()).as("a temporada 7 do Sushi não é criada").isZero();
+    }
+
+    @Test
+    void sushiWorkWithoutConfirmedIdentityGoesToReviewWithoutCreatingAnything() throws Exception {
+        long before = jdbc.sql("SELECT count(*) FROM work").query(Long.class).single();
+        String sushiId = "unmatched" + work;
+        sushiCatalog(sushiId, ref(sushiId, 1, "1"));
+
+        runSushi();
+
+        assertThat(jdbc.sql("SELECT count(*) FROM work").query(Long.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql("SELECT result FROM catalog_import_item WHERE source_key=?")
+                .param(sushiId).query(String.class).single()).isEqualTo("REVIEW");
     }
 
     // ---- apoio ----------------------------------------------------------------------------

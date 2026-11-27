@@ -27,9 +27,11 @@ const SUB_LABEL = {
 };
 const LOCALE_LABEL = { "Português (Brasil)": "pt-BR", English: "en", Español: "es" };
 
-export const AUDIO_OPTIONS = ["Japonês", "Português (Brasil)", "Inglês", "Espanhol"];
-export const SUBTITLE_OPTIONS = ["PT-BR", "Inglês", "Espanhol", "Desligadas"];
-export const SUBTITLE_FALLBACK_OPTIONS = ["Inglês", "Espanhol", "PT-BR", "Nenhuma"];
+// Catálogo V2 inicial: só expõe a experiência licenciada disponível nesta fase.
+// Os normalizadores abaixo continuam entendendo preferências antigas para migração segura.
+export const AUDIO_OPTIONS = ["Japonês"];
+export const SUBTITLE_OPTIONS = ["PT-BR", "Desligadas"];
+export const SUBTITLE_FALLBACK_OPTIONS = ["Nenhuma"];
 export const LOCALE_OPTIONS = ["Português (Brasil)", "English", "Español"];
 export const localeFromLabel = (label) => LOCALE_LABEL[label] || null;
 export const labelFromLocale = (code) => Object.keys(LOCALE_LABEL).find((k) => LOCALE_LABEL[k] === code) || null;
@@ -38,7 +40,7 @@ export const labelFromLocale = (code) => Object.keys(LOCALE_LABEL).find((k) => L
 export function normalizePreferences(cfg = {}) {
   const audio = AUDIO_LABEL[cfg.audio] || (cfg.audio && /^[a-z]{2}(-[A-Z]{2})?$/.test(cfg.audio) ? cfg.audio : "ja");
   const subtitle = cfg.subs in SUB_LABEL ? SUB_LABEL[cfg.subs] : "pt-BR";
-  const fallback = cfg.subsAlt in SUB_LABEL ? SUB_LABEL[cfg.subsAlt] : "en";
+  const fallback = cfg.subsAlt in SUB_LABEL ? SUB_LABEL[cfg.subsAlt] : null;
   return {
     audio,
     subtitle: subtitle === "off" ? null : subtitle,

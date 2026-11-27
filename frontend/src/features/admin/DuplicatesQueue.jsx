@@ -1,5 +1,5 @@
-// Catálogo · Obras duplicadas. Cada fonte (FIB, Sushi, HiAnime, Manga Livre, WeebCentral…) tinha
-// criado a sua própria obra; aqui elas viram uma só. Fundir soma temporadas, episódios, servidores
+// Catálogo · Obras duplicadas. Importações históricas podiam criar fichas paralelas;
+// aqui elas viram uma só. Fundir soma temporadas, episódios, servidores
 // e edições de leitura na obra principal — nada é sobrescrito, e a duplicata fica oculta.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";

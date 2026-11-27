@@ -35,6 +35,8 @@ public class HomeService {
     private static final Set<String> ORIGINAL_AUDIO = Set.of("ja", "multi");
     private static final String AVAILABLE = """
             EXISTS(SELECT 1 FROM episode_source es WHERE es.episode_id=e.id AND es.enabled
+              AND EXISTS(SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                         AND mp.registry_code='sushi-animes')
               AND (es.available_from IS NULL OR es.available_from<=now())
               AND (es.available_until IS NULL OR es.available_until>now()))""";
 
@@ -204,14 +206,20 @@ public class HomeService {
         if (ids.isEmpty()) return out;
         String inLanguage = site == null ? "" : """
                  AND EXISTS(SELECT 1 FROM episode_source ls WHERE ls.episode_id=e.id AND ls.enabled
+                   AND EXISTS(SELECT 1 FROM media_provider mp WHERE mp.id=ls.provider_id
+                              AND mp.registry_code='sushi-animes')
                    AND (nk_site_lang(ls.audio_language)=:site OR nk_site_lang(ls.language)=:site))""";
         var sql = jdbc.sql("""
                 SELECT DISTINCT ON (se.work_id) se.work_id, e.id::text AS id, e.display_number, e.thumbnail_url,
                        e.original_air_date, count(*) OVER (PARTITION BY se.id) AS season_count,
                        (SELECT string_agg(DISTINCT es.audio_language, ',') FROM episode_source es
-                        WHERE es.episode_id=e.id AND es.enabled) AS audio,
+                        WHERE es.episode_id=e.id AND es.enabled
+                          AND EXISTS(SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                     AND mp.registry_code='sushi-animes')) AS audio,
                        (SELECT string_agg(DISTINCT es.language, ',') FROM episode_source es
-                        WHERE es.episode_id=e.id AND es.enabled) AS subs
+                        WHERE es.episode_id=e.id AND es.enabled
+                          AND EXISTS(SELECT 1 FROM media_provider mp WHERE mp.id=es.provider_id
+                                     AND mp.registry_code='sushi-animes')) AS subs
                 FROM episode e JOIN season se ON se.id=e.season_id
                 WHERE se.work_id IN (:ids) AND se.visibility='PUBLISHED' AND\s""" + AVAILABLE + inLanguage + """
 

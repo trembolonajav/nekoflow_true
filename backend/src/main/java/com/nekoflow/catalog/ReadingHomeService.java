@@ -180,7 +180,8 @@ public class ReadingHomeService {
         if (ids.isEmpty()) return out;
         jdbc.sql("""
                 WITH baseline AS (
-                    SELECT provider, min(created_at) + interval '1 day' AS base FROM chapter_source GROUP BY provider
+                    SELECT provider, min(created_at) + interval '1 day' AS base FROM chapter_source
+                    WHERE provider = 'Manga Livre' GROUP BY provider
                 ), best AS (
                     SELECT DISTINCT ON (e.work_id) e.work_id, e.id
                     FROM work_edition e
@@ -195,7 +196,8 @@ public class ReadingHomeService {
                 SELECT r.work_id, r.display_number,
                        COALESCE(r.published_at::timestamptz,
                                 (SELECT min(cs.created_at) FROM chapter_source cs JOIN baseline bl ON bl.provider=cs.provider
-                                 WHERE cs.chapter_id=r.id AND cs.created_at > bl.base)) AS at
+                                 WHERE cs.chapter_id=r.id AND cs.provider = 'Manga Livre'
+                                   AND cs.created_at > bl.base)) AS at
                 FROM ranked r WHERE r.rn <= 6 ORDER BY r.work_id, r.rn""")
                 .param("ids", ids).param("site", site)
                 .query((rs, n) -> {
