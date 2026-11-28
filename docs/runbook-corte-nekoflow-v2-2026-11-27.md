@@ -1,5 +1,9 @@
 # Runbook de corte controlado — NekoFlow V2
 
+> Adendo operacional de 28/11/2026: a topologia lado a lado, os comandos exatos, os
+> validadores e os bloqueios atuais estão em
+> `docs/preparacao-janela-v2-rc1-2026-11-28.md` e `deploy/v2/`.
+
 Este documento prepara a implantação; ele não autoriza nem executa o deploy. A janela
 deve receber autorização específica e nomear operador, horário, backups, artefatos e
 critério de abortar.

@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    restart: unless-stopped
+    restart: "no"
     environment:
       POSTGRES_DB: ${DB_NAME:-nekoflow}
       POSTGRES_USER: ${DB_USER:-nekoflow}
@@ -17,7 +17,7 @@ services:
 
   backend:
     build: ./backend
-    restart: unless-stopped
+    restart: "no"
     environment:
       SPRING_PROFILES_ACTIVE: prod
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-nekoflow}
@@ -32,7 +32,7 @@ services:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_AUTH: ${MAIL_AUTH:-true}
       MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
-      NEKOFLOW_SCHEDULING_ENABLED: ${NEKOFLOW_SCHEDULING_ENABLED:-true}
+      NEKOFLOW_SCHEDULING_ENABLED: ${NEKOFLOW_SCHEDULING_ENABLED:-false}
       CATALOG_STARTUP_WRITES_ENABLED: ${CATALOG_STARTUP_WRITES_ENABLED:-false}
       ANILIST_SYNC_ON_BOOT: ${ANILIST_SYNC_ON_BOOT:-false}
       SUSHI_ANIMES_ENABLED: ${SUSHI_ANIMES_ENABLED:-true}
@@ -51,7 +51,7 @@ services:
 
   frontend:
     build: ./frontend
-    restart: unless-stopped
+    restart: "no"
     environment:
       MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?Defina MEDIA_SIGNING_SECRET com alta entropia}
     volumes:

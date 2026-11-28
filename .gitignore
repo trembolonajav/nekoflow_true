@@ -15,6 +15,7 @@ tools/__pycache__/
 
 # Estado de execução local (cookies do tia-fetcher etc.)
 runtime/
+deploy/v2/.env.v2-rc1
 
 # Inventários gerados pelos scripts de auditoria (reproduzíveis por tools/)
 reports/*.json

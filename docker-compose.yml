@@ -1,14 +1,14 @@
 services:
   mailpit:
     image: axllent/mailpit:v1.21
-    restart: unless-stopped
+    restart: "no"
     ports:
       - "${MAILPIT_SMTP_PORT:-9026}:1025"
       - "${MAILPIT_UI_PORT:-9025}:8025"
 
   postgres:
     image: postgres:16-alpine
-    restart: unless-stopped
+    restart: "no"
     environment:
       POSTGRES_DB: ${DB_NAME:-nekoflow}
       POSTGRES_USER: ${DB_USER:-nekoflow}
@@ -25,7 +25,7 @@ services:
 
   backend:
     build: ./backend
-    restart: unless-stopped
+    restart: "no"
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-nekoflow}
       DB_USER: ${DB_USER:-nekoflow}
@@ -38,7 +38,7 @@ services:
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       MEDIA_STORAGE_DIR: /data/media
       MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-dev-only-nekoflow-media-secret}
-      NEKOFLOW_SCHEDULING_ENABLED: ${NEKOFLOW_SCHEDULING_ENABLED:-true}
+      NEKOFLOW_SCHEDULING_ENABLED: ${NEKOFLOW_SCHEDULING_ENABLED:-false}
       CATALOG_STARTUP_WRITES_ENABLED: ${CATALOG_STARTUP_WRITES_ENABLED:-false}
       ANILIST_SYNC_ON_BOOT: ${ANILIST_SYNC_ON_BOOT:-false}
       SUSHI_ANIMES_ENABLED: ${SUSHI_ANIMES_ENABLED:-true}
@@ -58,7 +58,7 @@ services:
 
   frontend:
     build: ./frontend
-    restart: unless-stopped
+    restart: "no"
     environment:
       MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-dev-only-nekoflow-media-secret}
     volumes:

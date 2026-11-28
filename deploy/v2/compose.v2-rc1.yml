@@ -1,0 +1,119 @@
+name: nekoflow_v2_rc1
+
+services:
+  postgres-v2:
+    image: ${V2_POSTGRES_IMAGE:?Defina V2_POSTGRES_IMAGE fixada por digest}
+    container_name: nekoflow-v2-rc1-postgres
+    restart: "no"
+    environment:
+      POSTGRES_DB: ${V2_DB_NAME:-nekoflow_v2}
+      POSTGRES_USER: ${V2_DB_USER:-nekoflow_v2}
+      POSTGRES_PASSWORD: ${V2_DB_PASSWORD:?Defina V2_DB_PASSWORD em arquivo local protegido}
+    volumes:
+      - v2_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [v2_internal]
+    labels:
+      com.nekoflow.release: v2.0.0-rc1
+      com.nekoflow.commit: 5fa4831c7dd0740619703b221d1f589ad5cb9def
+      com.nekoflow.environment: pre-cutover
+
+  backend-v2:
+    image: nekoflow-backend:v2.0.0-rc1-5fa4831
+    container_name: nekoflow-v2-rc1-backend
+    restart: "no"
+    build:
+      context: ../..
+      dockerfile: deploy/v2/backend.artifact.Dockerfile
+      args:
+        JAVA_RUNTIME_IMAGE: ${V2_JAVA_RUNTIME_IMAGE:?Defina V2_JAVA_RUNTIME_IMAGE fixada por digest}
+        BACKEND_JAR: runtime/releases/nekoflow-v2.0.0-rc1-5fa4831/nekoflow-backend-v2.0.0-rc1-5fa4831.jar
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres-v2:5432/${V2_DB_NAME:-nekoflow_v2}
+      DB_USER: ${V2_DB_USER:-nekoflow_v2}
+      DB_PASSWORD: ${V2_DB_PASSWORD:?Defina V2_DB_PASSWORD em arquivo local protegido}
+      NEKOFLOW_PUBLIC_URL: ${V2_PUBLIC_URL:?Defina V2_PUBLIC_URL}
+      SESSION_COOKIE_SECURE: ${V2_SESSION_COOKIE_SECURE:-true}
+      MEDIA_STORAGE_DIR: /data/media
+      MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
+      MAIL_HOST: ${V2_MAIL_HOST:?Defina V2_MAIL_HOST}
+      MAIL_PORT: ${V2_MAIL_PORT:-587}
+      MAIL_USERNAME: ${V2_MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${V2_MAIL_PASSWORD:-}
+      MAIL_AUTH: ${V2_MAIL_AUTH:-true}
+      MAIL_STARTTLS: ${V2_MAIL_STARTTLS:-true}
+      NEKOFLOW_SCHEDULING_ENABLED: "false"
+      CATALOG_STARTUP_WRITES_ENABLED: "false"
+      ANILIST_SYNC_ON_BOOT: "false"
+      ANILIST_CATALOG_INGESTION_APPROVED: "false"
+      MANGALIVRE_CATALOG_INGESTION_APPROVED: "false"
+      NEKOFLOW_LICENSED_INGESTION_ISOLATED: "false"
+      NEKOFLOW_LICENSE_ATTESTATION_REFERENCE: ""
+      SUSHI_ANIMES_ENABLED: "true"
+      SUSHI_ANIMES_ORIGIN: ${V2_SUSHI_ANIMES_ORIGIN:-https://sushianimes.com.br}
+      SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS: ${V2_SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS:-25}
+      MANGALIVRE_ENABLED: "true"
+      MANGALIVRE_ORIGIN: ${V2_MANGALIVRE_ORIGIN:-https://mangalivre.blog}
+      MANGALIVRE_API_TIMEOUT_SECONDS: ${V2_MANGALIVRE_API_TIMEOUT_SECONDS:-20}
+      MANGALIVRE_CACHE_TTL_SECONDS: ${V2_MANGALIVRE_CACHE_TTL_SECONDS:-120}
+      NEKOFLOW_DEMO: "false"
+      NEKOFLOW_BOOTSTRAP_ADMIN: "false"
+    volumes:
+      - v2_media:/data/media
+    ports:
+      - "127.0.0.1:${V2_BACKEND_PORT:-19090}:9090"
+    depends_on:
+      postgres-v2:
+        condition: service_healthy
+    networks:
+      v2_internal:
+        aliases: [backend]
+    stop_grace_period: 45s
+    labels:
+      com.nekoflow.release: v2.0.0-rc1
+      com.nekoflow.commit: 5fa4831c7dd0740619703b221d1f589ad5cb9def
+      com.nekoflow.artifact.sha256: 971F2FA5DA53EF599C3DE172C0D50642C80D8E3DDDA5C128E11F36F842AFAC90
+      com.nekoflow.environment: pre-cutover
+
+  frontend-v2:
+    image: nekoflow-frontend:v2.0.0-rc1-5fa4831
+    container_name: nekoflow-v2-rc1-frontend
+    restart: "no"
+    build:
+      context: ../..
+      dockerfile: deploy/v2/frontend.artifact.Dockerfile
+      args:
+        UNPACK_IMAGE: ${V2_UNPACK_IMAGE:?Defina V2_UNPACK_IMAGE fixada por digest}
+        NGINX_IMAGE: ${V2_NGINX_IMAGE:?Defina V2_NGINX_IMAGE fixada por digest}
+        FRONTEND_ZIP: runtime/releases/nekoflow-v2.0.0-rc1-5fa4831/nekoflow-frontend-v2.0.0-rc1-5fa4831.zip
+    environment:
+      MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
+    volumes:
+      - v2_media:/var/lib/nekoflow/media:ro
+    ports:
+      - "127.0.0.1:${V2_FRONTEND_PORT:-19080}:80"
+    depends_on:
+      - backend-v2
+    networks: [v2_internal]
+    stop_grace_period: 20s
+    labels:
+      com.nekoflow.release: v2.0.0-rc1
+      com.nekoflow.commit: 5fa4831c7dd0740619703b221d1f589ad5cb9def
+      com.nekoflow.artifact.sha256: F425F25013E7BD659AE007DB37B99C22E55948DB4F62F7360B050D29C4134CE5
+      com.nekoflow.environment: pre-cutover
+
+networks:
+  v2_internal:
+    name: nekoflow_v2_rc1_internal
+    driver: bridge
+
+volumes:
+  v2_pgdata:
+    name: nekoflow_v2_rc1_pgdata
+  v2_media:
+    name: nekoflow_v2_rc1_media
