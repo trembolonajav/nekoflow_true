@@ -16,16 +16,34 @@ if ($server.DockerRootDir -ne $ExpectedRoot) {
     throw "DockerRootDir inesperado: $($server.DockerRootDir); esperado: $ExpectedRoot"
 }
 
+$dockerBinary = wsl.exe -d $Distro -- sh -lc 'command -v docker'
+if ($dockerBinary.Trim() -ne "/usr/bin/docker") {
+    throw "CLI Docker não é a instalação dedicada: $dockerBinary"
+}
+$desktopSocket = wsl.exe -d $Distro -- sh -lc 'if [ -S /var/run/docker.sock ]; then echo /var/run/docker.sock; fi; find /mnt/wsl/docker-desktop -type s -name "docker.sock" -print 2>/dev/null'
+if ($desktopSocket) { throw "Socket Docker Desktop visível na distro: $desktopSocket" }
+$windowsMount = wsl.exe -d $Distro -- sh -lc 'findmnt -rn /mnt/c 2>/dev/null || true'
+if ($windowsMount) { throw "Disco Windows montado dentro da distro dedicada" }
+
 $containers = @(wsl.exe -d $Distro -- env DOCKER_HOST=$Socket docker ps -a --format '{{.Names}}')
 $volumes = @(wsl.exe -d $Distro -- env DOCKER_HOST=$Socket docker volume ls --format '{{.Name}}')
+$images = @(wsl.exe -d $Distro -- env DOCKER_HOST=$Socket docker image ls --format '{{.Repository}}:{{.Tag}}')
+$networks = @(wsl.exe -d $Distro -- env DOCKER_HOST=$Socket docker network ls --format '{{.Name}}')
 if ($containers | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)' }) {
     throw "O daemon dedicado enxerga contêiner(es) da V44"
 }
 if ($volumes | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)' }) {
     throw "O daemon dedicado enxerga volume(s) da V44"
 }
+if ($images | Where-Object { $_ -match '(?i)(nekoflow|tia|comix)' }) {
+    throw "O daemon dedicado contém imagem privada/antiga do NekoFlow"
+}
+if ($networks | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)' }) {
+    throw "O daemon dedicado contém rede da V44"
+}
 
 Write-Host "PASSOU distro dedicada: $Distro"
 Write-Host "PASSOU socket exclusivo: $Socket"
 Write-Host "PASSOU armazenamento exclusivo: $ExpectedRoot"
 Write-Host "PASSOU ausência de contêineres e volumes V44"
+Write-Host "PASSOU CLI própria e ausência de socket/mount do Docker Desktop"

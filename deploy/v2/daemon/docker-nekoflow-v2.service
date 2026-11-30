@@ -7,10 +7,12 @@ Wants=network-online.target
 Type=notify
 ExecStart=/usr/bin/dockerd --config-file=/etc/docker/nekoflow-v2-daemon.json
 ExecReload=/bin/kill -s HUP $MAINPID
+ExecStartPre=/usr/bin/test ! -S /var/run/docker.sock
 TimeoutStartSec=0
 Restart=no
 Delegate=yes
 KillMode=process
+InaccessiblePaths=-/mnt/wsl/docker-desktop -/mnt/c -/mnt/d
 
 [Install]
 WantedBy=multi-user.target
