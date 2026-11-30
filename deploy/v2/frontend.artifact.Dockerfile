@@ -1,11 +1,11 @@
 ARG UNPACK_IMAGE
+ARG NGINX_IMAGE
 FROM ${UNPACK_IMAGE} AS unpack
 
 ARG FRONTEND_ZIP=runtime/releases/nekoflow-v2.0.0-rc1-5fa4831/nekoflow-frontend-v2.0.0-rc1-5fa4831.zip
 COPY ${FRONTEND_ZIP} /tmp/frontend.zip
 RUN mkdir -p /site && unzip -q /tmp/frontend.zip -d /site
 
-ARG NGINX_IMAGE
 FROM ${NGINX_IMAGE}
 COPY frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=unpack /site /usr/share/nginx/html

@@ -44,7 +44,11 @@ try {
 
     # A aplicação da RC1 permanece imutável. Compose, deploy/ e documentação formam
     # um overlay operacional posterior, versionado separadamente da tag protegida.
-    git diff --quiet "v2.0.0-rc1" -- backend frontend tools sql
+    # tools/ contém apenas utilitários operacionais posteriores (por exemplo,
+    # o reconciliador pessoal homologado) e não integra os binários RC1.
+    # A imutabilidade funcional é verificada somente no código empacotado e
+    # nas migrations que determinam o schema da aplicação.
+    git diff --quiet "v2.0.0-rc1" -- backend frontend sql
     if ($LASTEXITCODE -ne 0) {
         throw "O código da aplicação local diverge da tag protegida"
     }

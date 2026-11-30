@@ -24,9 +24,15 @@
     },
     {
       "repository": "postgres",
-      "tag": "16-alpine",
-      "tagDigest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "platformDigest": "sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30"
+      "tag": "17-alpine",
+      "tagDigest": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+      "platformDigest": "sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8"
+    },
+    {
+      "repository": "axllent/mailpit",
+      "tag": "latest",
+      "tagDigest": "sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e",
+      "platformDigest": "sha256:5040a9c533087d25dcb8f2ac748f45c9be5f7bc1d9fe5b860afb9597a2471d57"
     }
   ]
 }

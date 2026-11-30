@@ -1,6 +1,19 @@
 name: nekoflow_v2_rc1
 
 services:
+  mailpit-v2:
+    image: ${V2_MAILPIT_IMAGE:?Defina V2_MAILPIT_IMAGE fixada por digest}
+    container_name: nekoflow-v2-rc1-mailpit
+    restart: "no"
+    expose:
+      - "1025"
+      - "8025"
+    networks: [v2_internal]
+    labels:
+      com.nekoflow.release: v2.0.0-rc1
+      com.nekoflow.commit: 5fa4831c7dd0740619703b221d1f589ad5cb9def
+      com.nekoflow.environment: pre-cutover
+
   postgres-v2:
     image: ${V2_POSTGRES_IMAGE:?Defina V2_POSTGRES_IMAGE fixada por digest}
     container_name: nekoflow-v2-rc1-postgres
@@ -39,6 +52,7 @@ services:
       DB_PASSWORD: ${V2_DB_PASSWORD:?Defina V2_DB_PASSWORD em arquivo local protegido}
       NEKOFLOW_PUBLIC_URL: ${V2_PUBLIC_URL:?Defina V2_PUBLIC_URL}
       SESSION_COOKIE_SECURE: ${V2_SESSION_COOKIE_SECURE:-true}
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: ${V2_SESSION_COOKIE_SECURE:-true}
       MEDIA_STORAGE_DIR: /data/media
       MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
       MAIL_HOST: ${V2_MAIL_HOST:?Defina V2_MAIL_HOST}
@@ -56,6 +70,7 @@ services:
       NEKOFLOW_LICENSE_ATTESTATION_REFERENCE: ""
       SUSHI_ANIMES_ENABLED: "true"
       SUSHI_ANIMES_ORIGIN: ${V2_SUSHI_ANIMES_ORIGIN:-https://sushianimes.com.br}
+      SUSHI_ANIMES_CDN_HOSTS: ${V2_SUSHI_ANIMES_CDN_HOSTS:?Defina a allowlist CDN Sushi aprovada}
       SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS: ${V2_SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS:-25}
       MANGALIVRE_ENABLED: "true"
       MANGALIVRE_ORIGIN: ${V2_MANGALIVRE_ORIGIN:-https://mangalivre.blog}
@@ -70,6 +85,8 @@ services:
     depends_on:
       postgres-v2:
         condition: service_healthy
+      mailpit-v2:
+        condition: service_started
     networks:
       v2_internal:
         aliases: [backend]
