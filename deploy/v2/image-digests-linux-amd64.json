@@ -1,0 +1,32 @@
+{
+  "resolvedAt": "2026-11-30",
+  "architecture": "amd64",
+  "os": "linux",
+  "source": "https://hub.docker.com/v2/repositories/library/{repository}/tags/{tag}",
+  "images": [
+    {
+      "repository": "eclipse-temurin",
+      "tag": "17-jre",
+      "tagDigest": "sha256:541b08fc7f494edf14e436ff6bfb55767e4a115c87bfc547b8c5de957b58737f",
+      "platformDigest": "sha256:ed52690644b501b24e9160c3483d03bf447989ff20a8b124aa78bfea682be283"
+    },
+    {
+      "repository": "alpine",
+      "tag": "3.21",
+      "tagDigest": "sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab",
+      "platformDigest": "sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117"
+    },
+    {
+      "repository": "nginx",
+      "tag": "1.27-alpine",
+      "tagDigest": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+      "platformDigest": "sha256:62223d644fa234c3a1cc785ee14242ec47a77364226f1c811d2f669f96dc2ac8"
+    },
+    {
+      "repository": "postgres",
+      "tag": "16-alpine",
+      "tagDigest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+      "platformDigest": "sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30"
+    }
+  ]
+}

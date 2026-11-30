@@ -1,0 +1,13 @@
+{
+  "data-root": "/var/lib/nekoflow-v2/docker",
+  "exec-root": "/run/nekoflow-v2/docker",
+  "pidfile": "/run/nekoflow-v2/docker.pid",
+  "hosts": ["unix:///run/nekoflow-v2/docker.sock"],
+  "bridge": "nekoflow-v2-br0",
+  "bip": "172.31.240.1/24",
+  "default-address-pools": [
+    {"base": "172.31.0.0/16", "size": 24}
+  ],
+  "live-restore": false,
+  "iptables": true
+}

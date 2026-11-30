@@ -1,0 +1,16 @@
+[Unit]
+Description=Docker Engine isolado do NekoFlow V2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/dockerd --config-file=/etc/docker/nekoflow-v2-daemon.json
+ExecReload=/bin/kill -s HUP $MAINPID
+TimeoutStartSec=0
+Restart=no
+Delegate=yes
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

@@ -13,8 +13,7 @@ if (-not (Test-Path -LiteralPath $EnvFile)) {
 
 $envText = Get-Content -Raw -LiteralPath $EnvFile
 foreach ($marker in @(
-    "__GERAR_NA_JANELA__", "__DOMINIO_FINAL__", "__SMTP_HOST__",
-    "__PIN_JAVA_DIGEST__", "__PIN_ALPINE_DIGEST__", "__PIN_NGINX_DIGEST__"
+    "__GERAR_NA_JANELA__", "__DOMINIO_FINAL__", "__SMTP_HOST__"
 )) {
     if ($envText.Contains($marker)) { throw "Marcador não substituído no ambiente: $marker" }
 }
