@@ -74,6 +74,9 @@ services:
         RELEASE_REVISION: ${V2_RC2_REVISION:-uncommitted-private-candidate}
     environment:
       MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
+    depends_on:
+      backend-v2-rc2:
+        condition: service_started
     volumes:
       - v2_media:/var/lib/nekoflow/media:ro
     ports:

@@ -44,6 +44,8 @@ Solo Leveling.
 - remoção dos atalhos demonstrativos da ficha, navegação, releases e leitor reais;
 - links de notificação/release resolvidos por identidade canônica única;
 - Compose e Dockerfiles próprios para RC2 privada, sem recriar PostgreSQL ou Mailpit;
+- inicialização serializada: o frontend só inicia depois que o contêiner backend criou
+  seu alias na rede, evitando falha de resolução do Nginx durante recriação simultânea;
 - preflight ajustado para aceitar somente imagens NekoFlow versionadas como
   `v2.0.0-*`, continuando a rejeitar imagens V44/legadas.
 
@@ -80,6 +82,7 @@ Fixture: `Time-Limited Genius Dark Knight`, capítulo 173, edição
 | Frontend | 46 testes, 46 aprovados |
 | Build backend | aprovado |
 | Build frontend | aprovado; aviso não bloqueante de chunk acima de 500 KiB |
+| Recriação simultânea no Compose | backend iniciado antes do frontend; ambos HTTP 200 |
 | Assinatura HLS | vínculo, adulteração e expiração aprovados |
 | Reescrita HLS | segmento `.webp`, variante, chave e mapa aprovados |
 | SSRF/allowlist | formas proibidas e hosts inesperados rejeitados |
