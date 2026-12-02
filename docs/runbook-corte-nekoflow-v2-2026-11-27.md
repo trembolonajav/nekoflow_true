@@ -1,8 +1,10 @@
 # Runbook de corte controlado — NekoFlow V2
 
-> Adendo operacional de 28/11/2026: a topologia lado a lado, os comandos exatos, os
-> validadores e os bloqueios atuais estão em
-> `docs/preparacao-janela-v2-rc1-2026-11-28.md` e `deploy/v2/`.
+> Revisão operacional de 02/12/2026: este runbook usa a RC2 protegida, incorpora a
+> homologação privada e substitui os números preliminares de reconciliação. A topologia,
+> os validadores e os comandos auxiliares permanecem em
+> `docs/preparacao-janela-v2-rc1-2026-11-28.md`,
+> `docs/primeira-subida-privada-v2-2026-11-30.md` e `deploy/v2/`.
 
 Este documento prepara a implantação; ele não autoriza nem executa o deploy. A janela
 deve receber autorização específica e nomear operador, horário, backups, artefatos e
@@ -10,8 +12,13 @@ critério de abortar.
 
 ## 1. Pré-condições obrigatórias
 
-1. Consolidar a árvore atual em commit e tag imutáveis; reconstruir backend e frontend
-   a partir do checkout limpo e conferir SHA-256.
+1. Usar exclusivamente a tag protegida `v2.0.0-rc2`, commit
+   `9664049a83148592c371ee20d8195522971d7ef9`. Conferir antes da janela:
+   JAR `A50BFC063D06C3474874D4CA878718BA232244F03019115BC0E30A9A8095AF81`,
+   frontend ZIP `748AB56ABB2C927BD2081CBEB57E2912AB0D2A7FF5235F203AB3F52B9E737866`,
+   imagem backend `sha256:a583b2d868d03c0e8a2db453e4815120e0ee0830645e236a5e7c01ea14e3ac5f`
+   e imagem frontend
+   `sha256:803713090fc9d73c7e44e51c28868013dcd2a2915c7991aa90b505b7a701586c`.
 2. Preservar os artefatos V44, arquivos Compose, `.env`/segredos, IDs dos contêineres,
    volumes e saída de `docker inspect` antes de qualquer substituição.
 3. Confirmar espaço para três cópias: backup V44 final, dump V2 validado e backup dos
@@ -45,16 +52,23 @@ continuar. Alterar apenas o YAML não modifica contêiner já criado.
 
 ## 3. Congelamento e backup final da V44
 
-1. Ativar manutenção e recusar novas mutações de login, biblioteca, favoritos,
+1. Inventariar novamente todos os contêineres V44, imagens, redes, volumes, conexões ao
+   PostgreSQL e políticas de restart. Aplicar `restart=no` nos contêineres existentes;
+   não confiar somente no Compose.
+2. Ativar manutenção e recusar novas mutações de login, biblioteca, favoritos,
    progresso, solicitações e administração.
-2. Desligar backend, workers e agendamentos; confirmar zero sessão de escrita ativa.
-3. Registrar Flyway, contagens de usuários e tabelas pessoais e o instante de corte.
-4. Gerar dump lógico completo com formato custom e checksum; copiar também configurações
-   e inventário dos volumes.
-5. Restaurar o dump em banco temporário isolado e conferir Flyway, usuários, biblioteca,
+3. Desabilitar agendamentos, seeders e importadores e parar backend, frontend, Tia,
+   Comix, Mailpit e qualquer serviço adicional que possa escrever. Manter apenas o
+   PostgreSQL necessário ao backup e confirmar, por conexões e processos, zero escritor
+   de aplicação ativo.
+4. Registrar Flyway, contagens de usuários e tabelas pessoais e o instante de corte.
+5. Gerar um novo dump lógico completo, em formato custom e nome timestampado; registrar
+   caminho, tamanho e SHA-256. Copiar também configurações e inventário dos volumes.
+6. Restaurar o dump com `pg_restore --no-owner --exit-on-error` em banco temporário
+   isolado e conferir Flyway, usuários, biblioteca,
    favoritos, progresso, notificações e contagens do catálogo. Sem restauração testada,
    abortar.
-6. Marcar imagens V44 com tags imutáveis adicionais; não sobrescrever tags existentes.
+7. Marcar imagens V44 com tags imutáveis adicionais; não sobrescrever tags existentes.
 
 ## 4. Preparação e restauração da V2
 
@@ -65,13 +79,22 @@ continuar. Alterar apenas o YAML não modifica contêiner já criado.
    obras publicadas.
 4. Conferir Flyway V44, zero órfãos, zero duplicatas canônicas e zero violações da
    política de publicação.
-5. Restaurar usuários por ID exato. Aplicar apenas mapas pessoais `MAPPED` produzidos
-   por identificador confirmado, URL exata ou posição canônica única. Nunca casar título.
-6. Restaurar inicialmente 779 linhas classificadas como seguras e manter 540 arquivadas:
-   172 sem vínculo canônico seguro e 368 notificações com destino inválido, antigo ou
-   apontando para obra `DRAFT`. Linhas ligadas a obra `DRAFT` devem permanecer armazenadas
-   sem serem exibidas como conteúdo público até decisão editorial.
-7. Recontar por usuário e por tabela antes de liberar tráfego.
+5. Restaurar usuários por ID exato. Aplicar apenas mapas pessoais produzidos por
+   identidade forte: ID preservado, identificador canônico confirmado ou `SOURCE_URL`
+   exata e única. Nunca casar por título, posição aproximada ou semelhança textual.
+6. Restaurar o backup V44 final somente como fonte isolada de reconciliação e recalcular
+   todo o delta pessoal após a última sincronização V44. O resultado homologado de
+   1.489 linhas (`RESTORE=925`, `ARCHIVE=564`) é uma linha de base, não uma contagem a
+   ser presumida na janela. As duas referências novas de episódio só podem ser mantidas
+   se a correspondência exata e única por `SOURCE_URL` continuar comprovada.
+7. Executar `tools/reconcile_personal_state_v2.py` primeiro em dry-run, preservar o JSON
+   de decisões e revisar todos os motivos. Permanecem arquivados registros de obra não
+   publicada, obra não resolvida, episódio não resolvido, rota de notificação insegura e
+   qualquer novo caso sem evidência forte. Conteúdo `DRAFT` nunca fica visível por causa
+   de dado pessoal restaurado.
+8. Aplicar a reconciliação uma vez, recontar por usuário e por tabela e repeti-la sem
+   restaurar novamente o banco. A segunda aplicação deve produzir zero inserção, zero
+   atualização e zero duplicação de evento histórico; caso contrário, abortar.
 
 ## 5. Subida controlada
 
@@ -93,12 +116,18 @@ continuar. Alterar apenas o YAML não modifica contêiner já criado.
 - Home: hero, temporada e recentes, sem obra `DRAFT`.
 - Busca: anime e leitura, resolução para ID/slug canônico e 404 para rascunho.
 - Anime: ficha, temporadas, episódios e fonte apenas Sushi.
-- Vídeo: acesso assinado, reprodução real, áudio `ja`/legenda `pt-BR` quando comprovados,
-  dublagem `pt-BR` quando existente e nenhuma opção inventada.
+- Vídeo: acesso assinado e reprodução real de uma fonte Sushi HLS e uma MP4, incluindo
+  manifesto, segmentos/range e retomada. Confirmar áudio `ja`/legenda `pt-BR` quando
+  comprovados, dublagem `pt-BR` quando existente e nenhuma opção inventada.
 - Mangá: ficha, edição, capítulo, manifesto, páginas em host permitido e progresso.
 - Biblioteca, favoritos, continuar assistindo/lendo e histórico em amostra dos três
   usuários preservados.
 - Admin: integração, quarentenas, auditoria e endpoints não autorizados retornando 401/403.
+- Permissões: usuário comum não acessa administração nem fontes brutas; administrador
+  mantém somente as ações autorizadas.
+- Acesso externo antes do corte: validar configuração do proxy, upstreams, DNS, TLS,
+  cabeçalhos `X-Forwarded-*`, cookies `Secure`/`SameSite`, CORS/CSRF e limites de upload
+  usando rota de teste ou resolução local. Não alterar o proxy público nesse teste.
 
 ## 7. Go/no-go
 
@@ -110,17 +139,22 @@ Concluir a troca somente se todos forem verdadeiros:
 - contagens e política de publicação exatas;
 - somente fontes Sushi/MangaLivre entregues;
 - login, home, busca, anime, vídeo, mangá e estado pessoal aprovados;
+- HLS e MP4 Sushi, leitor MangaLivre, permissões e caminho externo/proxy aprovados;
+- reconciliação recalculada, aplicada e repetida com zero mutação na segunda execução;
 - nenhum erro repetitivo, corrupção, job inesperado ou health crítico;
 - plano de rollback ainda executável.
 
-Abortar imediatamente em divergência de usuários, escrita de provedor removido,
+Abortar imediatamente em divergência de usuários, reconciliação não idempotente,
+escrita de provedor removido,
 duplicata/órfão, fonte não autorizada, erro de migração, falha de login generalizada,
-health crítico persistente ou impossibilidade de restaurar o backup.
+falha real de HLS/MP4/leitor, erro de TLS/proxy, health crítico persistente ou
+impossibilidade de restaurar o backup.
 
 ## 8. Troca e observação
 
 1. Registrar o último marcador de dados pessoais da V44.
-2. Trocar o proxy de forma atômica para frontend/backend V2.
+2. Validar novamente os upstreams privados e trocar o proxy de forma atômica para
+   frontend/backend V2, preservando a configuração anterior pronta para retorno.
 3. Manter agendamentos desligados durante o primeiro período de observação.
 4. Monitorar erros, latência, logins, criação de contas e mutações pessoais. Gerar um
    delta auditável de todo dado novo após o corte.
@@ -130,7 +164,7 @@ health crítico persistente ou impossibilidade de restaurar o backup.
 ## 9. Rollback
 
 1. Fechar a barreira de escrita V2 e registrar o instante de rollback.
-2. Gerar dump/delta dos dados criados após o corte: usuários, sessões relevantes,
+2. Gerar dump e delta auditável dos dados criados após o corte: usuários, sessões relevantes,
    favoritos, biblioteca, progresso, histórico, notificações, solicitações e auditoria.
 3. Não restaurar esse delta cegamente na V44. Reconciliar por usuário e IDs compatíveis;
    arquivar qualquer referência a catálogo que não exista na V44.
