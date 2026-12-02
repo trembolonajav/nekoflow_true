@@ -71,6 +71,10 @@ nekoflow:
 spring:
   application:
     name: nekoflow-backend
+  mvc:
+    # Streams longos não podem ser encerrados pelo timeout assíncrono padrão de 30 s.
+    async:
+      request-timeout: 3h
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:9432/nekoflow}
     username: ${DB_USER:nekoflow}

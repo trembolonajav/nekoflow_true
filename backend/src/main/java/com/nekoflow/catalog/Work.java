@@ -60,14 +60,11 @@ public record Work(
         return "/" + section() + "/" + slug();
     }
 
-    /** Link para abrir uma unidade (episódio ou capítulo), quando a obra tem player/leitor. */
+    /**
+     * Uma obra, sozinha, não identifica uma unidade. O serviço que conhece o UUID
+     * canônico do episódio/capítulo deve construir esse destino.
+     */
     public String unitHref(int unit) {
-        if (id == 151807) {
-            return "/player?obra=" + id + "&ep=" + unit;
-        }
-        if (id == 105398) {
-            return "/leitor?obra=" + id + "&cap=" + unit;
-        }
         return href();
     }
 

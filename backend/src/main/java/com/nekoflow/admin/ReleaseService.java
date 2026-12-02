@@ -61,7 +61,7 @@ public class ReleaseService {
         works.raiseAvailableUnits(workId, unit);
         String unitLabel = (w.isAnimation() ? "Episódio " : "Capítulo ") + unit;
         Notice n = new Notice("lanc", null, w.isAnimation() ? "Novo episódio disponível" : "Novo capítulo disponível",
-                w.title() + " · " + unitLabel, w.unitHref(unit), w.cover(), "release:" + workId + ":" + unit);
+                w.title() + " · " + unitLabel, unitHref(w, unit), w.cover(), "release:" + workId + ":" + unit);
         int notified = notifications.sendToFollowers(workId, n, w.isAnimation() ? "nEp" : "nCh");
         int resolved = actorId == null ? 0 : requests.resolveMissingFor(workId, actorId, unitLabel + " publicado");
         if (system) {
@@ -94,8 +94,33 @@ public class ReleaseService {
                     m.put("by", rs.getString("username"));
                     m.put("date", Times.date(at) + " · " + Times.clock(at));
                     m.put("publishedAt", at);
-                    m.put("href", w.unitHref(rs.getInt("unit")));
+                    m.put("href", unitHref(w, rs.getInt("unit")));
                     return m;
                 }).list();
+    }
+
+    /** Só abre a unidade quando número + obra identificam uma única identidade canônica publicada. */
+    private String unitHref(Work work, int unit) {
+        List<String> destinations;
+        if (work.isAnimation()) {
+            destinations = jdbc.sql("""
+                    SELECT '/player?episode=' || e.id FROM episode e
+                    JOIN season s ON s.id=e.season_id
+                    WHERE s.work_id=? AND s.visibility='PUBLISHED' AND e.display_number=?
+                      AND EXISTS (SELECT 1 FROM episode_source es JOIN media_provider p ON p.id=es.provider_id
+                                  WHERE es.episode_id=e.id AND es.enabled AND p.enabled)
+                    """).params(work.id(), Integer.toString(unit)).query(String.class).list();
+        } else {
+            destinations = jdbc.sql("""
+                    SELECT '/leitor?chapter=' || c.id || '&edition=' || c.edition_id FROM chapter c
+                    JOIN work_edition ed ON ed.id=c.edition_id
+                    WHERE ed.work_id=? AND c.display_number=?
+                      AND (EXISTS (SELECT 1 FROM chapter_import i WHERE i.chapter_id=c.id
+                                   AND i.edition_id=c.edition_id AND i.status='PUBLISHED')
+                           OR EXISTS (SELECT 1 FROM chapter_source cs WHERE cs.chapter_id=c.id
+                                      AND cs.enabled AND cs.provider='Manga Livre'))
+                    """).params(work.id(), Integer.toString(unit)).query(String.class).list();
+        }
+        return destinations.size() == 1 ? destinations.get(0) : work.href();
     }
 }

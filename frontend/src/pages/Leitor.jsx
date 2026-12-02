@@ -2853,13 +2853,53 @@ class RealLeitorLogic extends LeitorLogic {
 const RealLeitor = defineDC("Leitor", RealLeitorLogic, render, { helmet });
 const LegacyLeitor = defineDC("Leitor", LeitorLogic, render, { helmet });
 
+function LegacyReaderRedirect({ workId, chapterNumber }) {
+  const [error, setError] = React.useState(null);
+  React.useEffect(() => {
+    let active = true;
+    api
+      .get(`/api/v1/reader/legacy-route?work=${encodeURIComponent(workId)}&chapter=${encodeURIComponent(chapterNumber)}`)
+      .then((result) => {
+        if (active && result && result.href) location.replace(result.href);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError?.body?.message || "Este endereço antigo não identifica um capítulo disponível.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [workId, chapterNumber]);
+  return (
+    <main style={{ minHeight: "100vh", background: "#12100e", color: "#f0eee9", display: "grid", placeItems: "center", padding: 32 }}>
+      <section style={{ maxWidth: 620, textAlign: "center" }}>
+        <h1>{error ? "Não foi possível abrir este capítulo" : "Localizando o capítulo…"}</h1>
+        <p style={{ color: "#b7b1a4" }}>{error || "Convertendo o endereço antigo para a edição canônica."}</p>
+        {error ? <a href="/leituras" style={{ color: "#dbaf57" }}>Voltar às leituras</a> : null}
+      </section>
+    </main>
+  );
+}
+
+function InvalidReaderRoute() {
+  return (
+    <main style={{ minHeight: "100vh", background: "#12100e", color: "#f0eee9", display: "grid", placeItems: "center", padding: 32 }}>
+      <section style={{ maxWidth: 620, textAlign: "center" }}>
+        <h1>Capítulo não informado</h1>
+        <p style={{ color: "#b7b1a4" }}>Abra a leitura pela ficha da obra ou por um item do seu histórico.</p>
+        <a href="/leituras" style={{ color: "#dbaf57" }}>Voltar às leituras</a>
+      </section>
+    </main>
+  );
+}
+
 export default function Leitor(props) {
   const q = new URLSearchParams(location.search);
   const chapterId = q.get("chapter");
   const editionId = q.get("edition");
-  return chapterId && editionId ? (
-    <RealLeitor key={chapterId + editionId} chapterId={chapterId} editionId={editionId} {...props} />
-  ) : (
-    <LegacyLeitor {...props} />
-  );
+  if (chapterId && editionId)
+    return <RealLeitor key={chapterId + editionId} chapterId={chapterId} editionId={editionId} {...props} />;
+  const workId = q.get("obra");
+  const chapterNumber = q.get("cap");
+  if (workId && chapterNumber) return <LegacyReaderRedirect workId={workId} chapterNumber={chapterNumber} />;
+  return <InvalidReaderRoute />;
 }

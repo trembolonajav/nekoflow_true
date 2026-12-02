@@ -360,6 +360,37 @@ class MediaIntegrationTest {
                 .isEqualTo("/leitor?chapter=" + ch1 + "&edition=" + edition);
     }
 
+    @Test
+    void legacyReaderRouteResolvesOnlyOneExactPublishedCanonicalChapter() throws Exception {
+        providerImport(ch1, "PUBLISHED", 2);
+        mvc.perform(get("/api/v1/reader/legacy-route")
+                        .param("work", Long.toString(mangaId)).param("chapter", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.href").value("/leitor?chapter=" + ch1 + "&edition=" + edition));
+
+        UUID secondEdition = UUID.randomUUID();
+        UUID duplicate = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO work_edition (id, work_id, name, language, reading_mode, reading_direction)
+                VALUES (?, ?, 'Outra edição', 'pt-BR', 'PAGED', 'RTL')
+                """).params(secondEdition, mangaId).update();
+        jdbc.sql("INSERT INTO chapter (id, edition_id, display_number, sort_position) VALUES (?, ?, '1', 1)")
+                .params(duplicate, secondEdition).update();
+        jdbc.sql("""
+                INSERT INTO chapter_source(chapter_id,source_type,source_url,provider,language,provenance)
+                VALUES (?,'EXTERNAL_LINK','https://mangalivre.example/capitulo/duplicado',
+                        'Manga Livre','pt-BR','teste')
+                """).param(duplicate).update();
+
+        mvc.perform(get("/api/v1/reader/legacy-route")
+                        .param("work", Long.toString(mangaId)).param("chapter", "1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LEGACY_READER_ROUTE_AMBIGUOUS"));
+        mvc.perform(get("/api/v1/reader/legacy-route")
+                        .param("work", "105398").param("chapter", "173"))
+                .andExpect(status().isNotFound());
+    }
+
     // ---- importação editorial -----------------------------------------------------------------
 
     @Test

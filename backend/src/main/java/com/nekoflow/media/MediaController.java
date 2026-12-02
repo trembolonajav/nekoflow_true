@@ -67,6 +67,11 @@ public class MediaController {
         return reader.manifest(chapterId, editionId);
     }
 
+    @GetMapping("/api/v1/reader/legacy-route")
+    public Map<String, Object> legacyReaderRoute(@RequestParam long work, @RequestParam("chapter") String chapter) {
+        return reader.legacyRoute(work, chapter);
+    }
+
     @GetMapping("/api/v1/chapters/{chapterId}/editions/{editionId}/sources/resolve")
     public Map<String, Object> resolveChapter(@PathVariable UUID chapterId, @PathVariable UUID editionId,
             @RequestParam(required = false) String language,

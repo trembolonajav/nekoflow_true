@@ -33,3 +33,14 @@ test("fichas usam API v1 e fonte externa não fabrica progresso", async () => {
   assert.match(player, /Este episódio abre no site do provedor/);
   assert.match(player, /não informa o tempo assistido/);
 });
+
+test("ficha e leitor não desviam IDs reais para experiências demonstrativas", async () => {
+  const route = await readFile(new URL("../src/pages/WorkRoute.jsx", import.meta.url), "utf8");
+  const reader = await readFile(new URL("../src/pages/Leitor.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(route, /RICH_IDS|151807|105398/);
+  assert.match(route, /\/presentation\?lang=/);
+  assert.match(reader, /\/api\/v1\/reader\/legacy-route/);
+  const exported = reader.slice(reader.lastIndexOf("export default function Leitor"));
+  assert.doesNotMatch(exported, /<LegacyLeitor/);
+  assert.match(exported, /<InvalidReaderRoute/);
+});

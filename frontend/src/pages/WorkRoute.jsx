@@ -4,8 +4,6 @@ import { api } from "../services/api";
 import BasicWorkDetail from "./BasicWorkDetail";
 import { getLocale, subscribeLocale } from "../i18n/locale";
 
-const RICH_IDS = new Set([151807, 105398]);
-
 export default function WorkRoute({
   section,
   RichComponent,
@@ -35,8 +33,7 @@ export default function WorkRoute({
         // Ficha do design para toda obra do catálogo: o Java monta o documento de
         // apresentação (catálogo + AniList). Se ele falhar, a ficha simples continua.
         let presentation = null;
-        const legacy = Number(work.legacyId ?? work.id);
-        if (!RICH_IDS.has(legacy) && work.legacyId != null) {
+        if (work.legacyId != null) {
           presentation = await api.get(`/api/v1/works/${work.id}/presentation?lang=${encodeURIComponent(locale)}`).catch(() => null);
         }
         if (active) setState({ loading: false, work, presentation, missing: false });
@@ -58,15 +55,6 @@ export default function WorkRoute({
     return <BasicWorkDetail loading section={section} loggedIn={loggedIn} />;
   if (!state.work)
     return <BasicWorkDetail missing section={section} loggedIn={loggedIn} />;
-  if (RICH_IDS.has(Number(state.work.legacyId ?? state.work.id))) {
-    return (
-      <RichComponent
-        {...richDefaults}
-        canonicalWork={{ ...state.work, id: state.work.legacyId ?? state.work.id }}
-        loggedIn={loggedIn}
-      />
-    );
-  }
   if (state.presentation) {
     return (
       <RichComponent

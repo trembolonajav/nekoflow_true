@@ -4,6 +4,7 @@ import java.io.InputStream;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.IDN;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -33,9 +34,10 @@ public class SushiAnimesProvider {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern RANGE = Pattern.compile("bytes=\\d*-\\d*", Pattern.CASE_INSENSITIVE);
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
+    private static final int MAX_REDIRECTS = 3;
 
     public record ResolvedMedia(URI url, String type) { }
-    public record MediaResponse(int status, java.net.http.HttpHeaders headers, InputStream body) { }
+    public record MediaResponse(int status, java.net.http.HttpHeaders headers, InputStream body, URI url) { }
     private record Cached(ResolvedMedia media, long createdAtNanos) { }
 
     private final String origin;
@@ -54,8 +56,9 @@ public class SushiAnimesProvider {
         this.cdnHosts = Arrays.stream(cdnHosts.split(",")).map(String::strip).filter(v -> !v.isBlank())
                 .map(v -> IDN.toASCII(v).toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
         this.timeout = Duration.ofSeconds(Math.max(5, timeoutSeconds));
+        // Redirects de mídia são seguidos manualmente para revalidar host e IP a cada salto.
         this.mediaHttp = HttpClient.newBuilder().connectTimeout(this.timeout)
-                .followRedirects(HttpClient.Redirect.NORMAL).build();
+                .followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     public ResolvedMedia resolve(String pageUrl) {
@@ -103,23 +106,57 @@ public class SushiAnimesProvider {
     }
 
     public MediaResponse open(ResolvedMedia media, String range) {
-        URI url = validatedMedia(media.url().toString());
+        return open(media.url(), range);
+    }
+
+    public MediaResponse open(URI requested, String range) {
+        URI url = validatedResource(requested);
         if (range != null && !range.isBlank() && !RANGE.matcher(range.strip()).matches())
             throw new IllegalArgumentException("Intervalo HTTP inválido.");
-        HttpRequest.Builder request = HttpRequest.newBuilder(url).timeout(Duration.ofMinutes(2))
-                .header("Accept", "video/mp4,application/vnd.apple.mpegurl,*/*")
-                .header("User-Agent", userAgent()).header("Referer", origin + "/");
-        if (range != null && !range.isBlank()) request.header("Range", range.strip());
         try {
-            HttpResponse<InputStream> response = mediaHttp.send(request.GET().build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
-            return new MediaResponse(response.statusCode(), response.headers(), response.body());
+            for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+                assertPublicResolution(url);
+                HttpRequest.Builder request = HttpRequest.newBuilder(url).timeout(Duration.ofMinutes(2))
+                        .header("Accept", "video/mp4,application/vnd.apple.mpegurl,*/*")
+                        .header("User-Agent", userAgent()).header("Referer", origin + "/");
+                if (range != null && !range.isBlank()) request.header("Range", range.strip());
+                HttpResponse<InputStream> response = mediaHttp.send(request.GET().build(),
+                        HttpResponse.BodyHandlers.ofInputStream());
+                if (!redirect(response.statusCode())) {
+                    return new MediaResponse(response.statusCode(), response.headers(), response.body(), url);
+                }
+                String location = response.headers().firstValue("Location")
+                        .orElseThrow(() -> new ProviderException("Redirect de mídia sem destino."));
+                response.body().close();
+                if (redirects == MAX_REDIRECTS) {
+                    throw new ProviderException("Muitos redirects na mídia Sushi Animes.");
+                }
+                url = resolveResource(url, location);
+            }
+            throw new ProviderException("Muitos redirects na mídia Sushi Animes.");
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new ProviderException("Transmissão Sushi Animes interrompida.", error);
+        } catch (ProviderException error) {
+            throw error;
         } catch (Exception error) {
             throw new ProviderException("Não foi possível acessar a mídia do Sushi Animes.", error);
         }
+    }
+
+    /** Resolve variante, segmento, mapa de inicialização ou chave a partir do manifesto atual. */
+    public URI resolveResource(URI manifest, String reference) {
+        try {
+            return validatedResource(manifest.resolve(URI.create(reference)).normalize());
+        } catch (ProviderException error) {
+            throw error;
+        } catch (RuntimeException error) {
+            throw new ProviderException("Referência HLS inválida.", error);
+        }
+    }
+
+    public URI validatedResource(URI uri) {
+        return validateResourceUri(uri, cdnHosts);
     }
 
     private HttpRequest.Builder request(URI uri) {
@@ -160,13 +197,49 @@ public class SushiAnimesProvider {
     }
 
     private URI validatedMedia(String value) {
-        URI uri = safeHttps(value);
-        if (!cdnHosts.contains(normalizedHost(uri)))
-            throw new ProviderException("Host de mídia Sushi Animes não autorizado.");
+        URI uri = validatedResource(safeHttps(value));
         String path = uri.getPath().toLowerCase(Locale.ROOT);
         if (!path.endsWith(".mp4") && !path.endsWith(".m3u8"))
             throw new ProviderException("Formato de mídia Sushi Animes não autorizado.");
         return uri;
+    }
+
+    static URI validateResourceUri(URI uri, Set<String> allowedHosts) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                || uri.getRawUserInfo() != null || (uri.getPort() != -1 && uri.getPort() != 443)
+                || uri.getFragment() != null || uri.getRawPath() == null || uri.getRawPath().isBlank()) {
+            throw new ProviderException("URL de recurso Sushi Animes inválida.");
+        }
+        String host = normalizedHost(uri);
+        if (!allowedHosts.contains(host) || ipLiteral(host)) {
+            throw new ProviderException("Host de mídia Sushi Animes não autorizado.");
+        }
+        return uri.normalize();
+    }
+
+    private static void assertPublicResolution(URI uri) {
+        try {
+            for (InetAddress address : InetAddress.getAllByName(uri.getHost())) {
+                byte[] raw = address.getAddress();
+                boolean uniqueLocalV6 = raw.length == 16 && (raw[0] & 0xfe) == 0xfc;
+                if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                        || address.isSiteLocalAddress() || address.isMulticastAddress() || uniqueLocalV6) {
+                    throw new ProviderException("Destino de mídia resolve para uma rede não autorizada.");
+                }
+            }
+        } catch (ProviderException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new ProviderException("Não foi possível validar o destino da mídia.", error);
+        }
+    }
+
+    private static boolean ipLiteral(String host) {
+        return host.matches("\\d{1,3}(?:\\.\\d{1,3}){3}") || host.indexOf(':') >= 0;
+    }
+
+    private static boolean redirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     }
 
     private static URI safeHttps(String value) {

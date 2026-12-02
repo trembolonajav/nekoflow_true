@@ -66,12 +66,7 @@ export function getUnitUrl(work, unit) {
       return `/leitor?chapter=${encodeURIComponent(unitId)}&edition=${encodeURIComponent(editionId)}`;
   }
 
-  const n = Number(unit && typeof unit === "object" ? unit.number ?? unit.n : unit);
-  if (!Number.isInteger(n) || n < 0) return null;
-  if (Number(work?.id) === 151807 && kind === "anime")
-    return `/player?obra=151807&ep=${n}`;
-  if (Number(work?.id) === 105398 && kind === "reading")
-    return `/leitor?obra=105398&cap=${n}`;
+  // Número isolado não é identidade: nunca inventa uma rota demonstrativa.
   return null;
 }
 

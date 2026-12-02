@@ -35,8 +35,11 @@ if ($containers | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)
 if ($volumes | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)' }) {
     throw "O daemon dedicado enxerga volume(s) da V44"
 }
-if ($images | Where-Object { $_ -match '(?i)(nekoflow|tia|comix)' }) {
-    throw "O daemon dedicado contém imagem privada/antiga do NekoFlow"
+if ($images | Where-Object {
+        $_ -match '(?i)(nekoflow[-_]true|tia|comix)' -or
+        ($_ -match '(?i)^nekoflow-(backend|frontend):' -and $_ -notmatch '(?i):v2\.0\.0-')
+    }) {
+    throw "O daemon dedicado contém imagem V44/legada ou tag NekoFlow não versionada"
 }
 if ($networks | Where-Object { $_ -match '(?i)(v44|nekoflow[-_]true|tia|comix)' }) {
     throw "O daemon dedicado contém rede da V44"

@@ -42,10 +42,9 @@ test("mediaFamily é o contrato principal e manhua/OEL continuam como leitura", 
 });
 
 test("unidades só abrem experiências realmente cadastradas", () => {
-  assert.equal(
-    getUnitUrl({ id: 151807, kind: "anime" }, 2),
-    "/player?obra=151807&ep=2",
-  );
+  // ID da obra + número não é identidade de episódio/capítulo.
+  assert.equal(getUnitUrl({ id: 151807, kind: "anime" }, 2), null);
+  assert.equal(getUnitUrl({ id: 105398, kind: "manhwa" }, 173), null);
   assert.equal(getUnitUrl({ id: 9, kind: "anime" }, 2), null);
   assert.equal(
     getUnitUrl({ mediaFamily: "ANIMATION" }, { id: "episode-id" }),

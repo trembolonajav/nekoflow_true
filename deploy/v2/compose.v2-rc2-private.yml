@@ -1,0 +1,97 @@
+name: nekoflow_v2_rc2_private
+
+# RC2 privada: conecta-se apenas à infraestrutura isolada já homologada da RC1.
+# O PostgreSQL e o Mailpit não são declarados aqui para que jamais sejam recriados.
+services:
+  backend-v2-rc2:
+    image: nekoflow-backend:${V2_RC2_IMAGE_TAG:-v2.0.0-rc2-candidate}
+    container_name: nekoflow-v2-rc2-backend
+    restart: "no"
+    build:
+      context: ../..
+      dockerfile: deploy/v2/backend.rc2.Dockerfile
+      args:
+        JAVA_RUNTIME_IMAGE: ${V2_JAVA_RUNTIME_IMAGE:?Defina V2_JAVA_RUNTIME_IMAGE por digest}
+        BACKEND_JAR: ${V2_RC2_BACKEND_JAR:?Defina o artefato backend RC2}
+        RELEASE_VERSION: v2.0.0-rc2
+        RELEASE_REVISION: ${V2_RC2_REVISION:-uncommitted-private-candidate}
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://nekoflow-v2-rc1-postgres:5432/${V2_DB_NAME:-nekoflow_v2}
+      DB_USER: ${V2_DB_USER:-nekoflow_v2}
+      DB_PASSWORD: ${V2_DB_PASSWORD:?Defina V2_DB_PASSWORD}
+      NEKOFLOW_PUBLIC_URL: ${V2_PUBLIC_URL:?Defina V2_PUBLIC_URL}
+      SESSION_COOKIE_SECURE: ${V2_SESSION_COOKIE_SECURE:-false}
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: ${V2_SESSION_COOKIE_SECURE:-false}
+      MEDIA_STORAGE_DIR: /data/media
+      MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
+      MAIL_HOST: nekoflow-v2-rc1-mailpit
+      MAIL_PORT: 1025
+      MAIL_AUTH: "false"
+      MAIL_STARTTLS: "false"
+      NEKOFLOW_SCHEDULING_ENABLED: "false"
+      CATALOG_STARTUP_WRITES_ENABLED: "false"
+      ANILIST_SYNC_ON_BOOT: "false"
+      ANILIST_CATALOG_INGESTION_APPROVED: "false"
+      MANGALIVRE_CATALOG_INGESTION_APPROVED: "false"
+      NEKOFLOW_LICENSED_INGESTION_ISOLATED: "false"
+      NEKOFLOW_LICENSE_ATTESTATION_REFERENCE: ""
+      SUSHI_ANIMES_ENABLED: "true"
+      SUSHI_ANIMES_ORIGIN: ${V2_SUSHI_ANIMES_ORIGIN:-https://sushianimes.com.br}
+      SUSHI_ANIMES_CDN_HOSTS: ${V2_SUSHI_ANIMES_CDN_HOSTS:?Defina a allowlist Sushi}
+      SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS: ${V2_SUSHI_ANIMES_REQUEST_TIMEOUT_SECONDS:-25}
+      MANGALIVRE_ENABLED: "true"
+      MANGALIVRE_ORIGIN: ${V2_MANGALIVRE_ORIGIN:-https://mangalivre.blog}
+      MANGALIVRE_API_TIMEOUT_SECONDS: ${V2_MANGALIVRE_API_TIMEOUT_SECONDS:-20}
+      MANGALIVRE_CACHE_TTL_SECONDS: ${V2_MANGALIVRE_CACHE_TTL_SECONDS:-120}
+      NEKOFLOW_DEMO: "false"
+      NEKOFLOW_BOOTSTRAP_ADMIN: "false"
+    volumes:
+      - v2_media:/data/media
+    ports:
+      - "127.0.0.1:${V2_BACKEND_PORT:-19090}:9090"
+    networks:
+      v2_internal:
+        aliases: [backend]
+    stop_grace_period: 45s
+    labels:
+      com.nekoflow.release: v2.0.0-rc2
+      com.nekoflow.commit: ${V2_RC2_REVISION:-uncommitted-private-candidate}
+      com.nekoflow.environment: private-corrective-validation
+
+  frontend-v2-rc2:
+    image: nekoflow-frontend:${V2_RC2_IMAGE_TAG:-v2.0.0-rc2-candidate}
+    container_name: nekoflow-v2-rc2-frontend
+    restart: "no"
+    build:
+      context: ../..
+      dockerfile: deploy/v2/frontend.rc2.Dockerfile
+      args:
+        UNPACK_IMAGE: ${V2_UNPACK_IMAGE:?Defina V2_UNPACK_IMAGE por digest}
+        NGINX_IMAGE: ${V2_NGINX_IMAGE:?Defina V2_NGINX_IMAGE por digest}
+        FRONTEND_ZIP: ${V2_RC2_FRONTEND_ZIP:?Defina o artefato frontend RC2}
+        RELEASE_VERSION: v2.0.0-rc2
+        RELEASE_REVISION: ${V2_RC2_REVISION:-uncommitted-private-candidate}
+    environment:
+      MEDIA_SIGNING_SECRET: ${V2_MEDIA_SIGNING_SECRET:?Defina V2_MEDIA_SIGNING_SECRET}
+    volumes:
+      - v2_media:/var/lib/nekoflow/media:ro
+    ports:
+      - "127.0.0.1:${V2_FRONTEND_PORT:-19080}:80"
+    networks:
+      - v2_internal
+    stop_grace_period: 20s
+    labels:
+      com.nekoflow.release: v2.0.0-rc2
+      com.nekoflow.commit: ${V2_RC2_REVISION:-uncommitted-private-candidate}
+      com.nekoflow.environment: private-corrective-validation
+
+networks:
+  v2_internal:
+    name: nekoflow_v2_rc1_internal
+    external: true
+
+volumes:
+  v2_media:
+    name: nekoflow_v2_rc1_media
+    external: true

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -66,6 +67,43 @@ public class ReaderService {
                 "chapters", chapters,
                 "previous", neighbour(chapters, index, -1),
                 "next", neighbour(chapters, index, 1));
+    }
+
+    /**
+     * Compatibilidade estrita com /leitor?obra=N&cap=N. Só redireciona quando o ID
+     * numérico da obra e o número exato identificam uma única edição publicada.
+     */
+    public Map<String, Object> legacyRoute(long workId, String chapterNumber) {
+        String number = chapterNumber == null ? "" : chapterNumber.strip();
+        if (workId <= 0 || !number.matches("\\d{1,9}")) {
+            throw ProgressException.badRequest("INVALID_LEGACY_READER_ROUTE", "Endereço antigo de leitura inválido.");
+        }
+        List<Map<String, Object>> matches = jdbc.sql("""
+                SELECT c.id, c.edition_id FROM chapter c
+                JOIN work_edition ed ON ed.id=c.edition_id
+                JOIN work w ON w.id=ed.work_id
+                WHERE w.id=? AND w.visibility='PUBLISHED' AND w.merged_into_id IS NULL
+                  AND c.display_number=?
+                  AND (EXISTS (SELECT 1 FROM chapter_import i WHERE i.chapter_id=c.id
+                               AND i.edition_id=c.edition_id AND i.status='PUBLISHED')
+                       OR EXISTS (SELECT 1 FROM chapter_source s WHERE s.chapter_id=c.id
+                                  AND s.enabled AND s.provider='Manga Livre'))
+                ORDER BY ed.is_original DESC, ed.id
+                """).params(workId, number)
+                .query((rs, n) -> map("chapterId", rs.getObject(1, UUID.class),
+                        "editionId", rs.getObject(2, UUID.class)))
+                .list();
+        if (matches.isEmpty()) {
+            throw ProgressException.notFound("LEGACY_READER_ROUTE_NOT_FOUND",
+                    "O capítulo deste endereço antigo não está disponível.");
+        }
+        if (matches.size() != 1) {
+            throw new ProgressException(HttpStatus.CONFLICT, "LEGACY_READER_ROUTE_AMBIGUOUS",
+                    "O endereço antigo corresponde a mais de uma edição.");
+        }
+        Map<String, Object> match = matches.get(0);
+        String href = "/leitor?chapter=" + match.get("chapterId") + "&edition=" + match.get("editionId");
+        return map("href", href, "chapterId", match.get("chapterId"), "editionId", match.get("editionId"));
     }
 
     ChapterRow chapter(UUID chapterId, UUID editionId) {

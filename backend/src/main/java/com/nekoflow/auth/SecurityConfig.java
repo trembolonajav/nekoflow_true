@@ -55,6 +55,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**", "/api/content/**", "/api/catalog/**", "/api/v1/works/**",
                                 "/api/v1/genres", "/api/v1/franchises/**", "/api/v1/seasons/**",
                                 "/api/v1/episodes/**", "/api/v1/chapters/**", "/api/v1/providers/mangalivre/**",
+                                "/api/v1/reader/**",
                                 "/api/v1/home", "/api/v1/home/**", "/api/v1/telemetry",
                                 "/api/calendar",
                                 "/actuator/health").permitAll()
